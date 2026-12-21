@@ -260,7 +260,8 @@ function updateAssist(a) {
 
   const ev = a.ev + S.comp;
   const over = ev > 0.8 || a.clip > 0.07;
-  const under = ev < -1.0 || a.dark;
+  const moody = film().look.exposure < -0.3; // filme escuro de propósito: não pedir mais luz
+  const under = !moody && (ev < -1.0 || a.dark);
   const expOk = !over && !under;
   const steady = a.steady;
 

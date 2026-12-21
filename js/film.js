@@ -34,6 +34,14 @@ export const FILMS = [
       hal: 0.7, halColor: [1.0, 0.18, 0.07], vig: 0.3 },
   },
   {
+    id: 'ventania', name: 'Ventania 400', iso: 400,
+    desc: 'Fim de tarde nublado, quase noite, céu cinza e vento. Escuro de propósito, cores apagadas, sombras frias e grão pesado. Clima melancólico.',
+    can: { body: '#4a5560', band: '#c9d1d8', text: '#c9d1d8' },
+    look: { exposure: -0.8, wb: [0.9, 0.97, 1.06], contrast: 0.35, fade: 0.06, roll: 1.8, sat: 0.4, green: -0.04,
+      shadow: [-0.015, 0.014, 0.034], high: [-0.02, -0.005, 0.01], bw: 0, grain: 0.15, grainSize: 2.0,
+      hal: 0.0, halColor: [1, 1, 1], vig: 0.55 },
+  },
+  {
     id: 'prata', name: 'Prata 400', iso: 400,
     desc: 'Preto e branco clássico. Grão aparente, pretos densos, contraste de rua. Para luz dura e sombras marcadas.',
     can: { body: '#d9d9d9', band: '#111111', text: '#111111' },
