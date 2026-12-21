@@ -1,5 +1,5 @@
 import { FILMS, FilmRenderer, buildLook } from './film.js';
-import { CAMERAS, LENSES, BASE_FOCAL, cameraIcon, lensIcon, filmIcon } from './gear.js';
+import { CAMERAS, LENSES, BASE_FOCAL, cameraIcon, lensIcon, filmIcon, phoneIcon } from './gear.js';
 import { Motion, Analyzer } from './assist.js';
 import * as store from './store.js';
 
@@ -500,14 +500,20 @@ async function openGallery() {
 }
 function renderGallery() {
   $('#galCount').textContent = shots.length ? `${shots.length} foto${shots.length > 1 ? 's' : ''}` : '';
-  if (!shots.length) { $('#rolls').innerHTML = '<p class="empty">Nenhuma foto revelada ainda.<br>Volte para a câmera e dispare.</p>'; return; }
+  if (!shots.length) {
+    $('#rolls').innerHTML = `<p class="empty">Nenhuma foto revelada ainda.<br>Dispare na câmera ou revele uma foto sua.</p>
+      <div class="empty-actions"><button class="ghost" data-act="cam">Tirar com a câmera do iPhone</button><button class="ghost" data-act="gal">Escolher da galeria</button></div>`;
+    return;
+  }
   const groups = new Map();
   for (const s of shots) { if (!groups.has(s.roll)) groups.set(s.roll, []); groups.get(s.roll).push(s); }
   let h = '';
   for (const [n, list] of groups) {
     const films = [...new Set(list.map(s => byId(FILMS, s.film).name))].join(', ');
-    h += `<div class="roll"><div class="roll-head"><div><h3>Rolo ${n}</h3><span>${list.length} pose${list.length > 1 ? 's' : ''} · ${films}</span></div>
-      <button data-roll="${n}">Salvar rolo</button></div><div class="roll-grid">`;
+    const title = n === 0 ? 'Reveladas do iPhone' : `Rolo ${n}`;
+    const unit = n === 0 ? 'foto' : 'pose';
+    h += `<div class="roll"><div class="roll-head"><div><h3>${title}</h3><span>${list.length} ${unit}${list.length > 1 ? 's' : ''} · ${films}</span></div>
+      <button data-roll="${n}">Salvar ${n === 0 ? 'todas' : 'rolo'}</button></div><div class="roll-grid">`;
     for (const s of list) h += `<button data-id="${s.id}"><img src="${urlFor('t' + s.id, s.thumb)}" alt=""><em>${String(s.frame).padStart(2, '0')}</em></button>`;
     h += '</div></div>';
   }
@@ -516,6 +522,7 @@ function renderGallery() {
 $('#rolls').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.dataset.act) { $(b.dataset.act === 'cam' ? '#fileCam' : '#fileGal').click(); return; }
   if (b.dataset.roll) shareShots(shots.filter(s => s.roll === +b.dataset.roll).sort((a, c) => a.frame - c.frame));
   else if (b.dataset.id) openViewer(+b.dataset.id);
 });
@@ -532,12 +539,17 @@ function openViewer(id) {
 }
 function renderViewer() {
   const s = shots[vIdx];
-  const C = byId(CAMERAS, s.camera), L = byId(LENSES, s.lens), F = byId(FILMS, s.film);
-  const lensName = L.min === L.max ? L.name : `${L.name.replace(/ f.*/, '')} @${s.focal}`;
-  $('#vGear').innerHTML = `<div>${cameraIcon(C)}<span>${C.name}</span></div><div>${lensIcon(L)}<span>${lensName}</span></div><div>${filmIcon(F)}<span>${F.name}</span></div>`;
+  const C = byId(CAMERAS, s.camera), F = byId(FILMS, s.film);
+  let mid;
+  if (s.lens) {
+    const L = byId(LENSES, s.lens);
+    mid = `${lensIcon(L)}<span>${L.min === L.max ? L.name : `${L.name.replace(/ f.*/, '')} @${s.focal}`}</span>`;
+  } else mid = `${phoneIcon()}<span>Foto do iPhone</span>`;
+  $('#vGear').innerHTML = `<div>${cameraIcon(C)}<span>${C.name}</span></div><div>${mid}</div><div>${filmIcon(F)}<span>${F.name}</span></div>`;
   $('#vImg').src = urlFor('f' + s.id, s.blob);
   const d = new Date(s.created);
-  $('#vMeta').textContent = `Rolo ${s.roll} · ${String(s.frame).padStart(2, '0')}/${ROLL_SIZE} · ${d.toLocaleDateString('pt-BR')} ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+  const when = `${d.toLocaleDateString('pt-BR')} ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+  $('#vMeta').textContent = s.roll === 0 ? `Revelada · ${when}` : `Rolo ${s.roll} · ${String(s.frame).padStart(2, '0')}/${ROLL_SIZE} · ${when}`;
 }
 $('#vClose').onclick = () => { $('#viewer').hidden = true; };
 let vx0 = null;
@@ -586,6 +598,164 @@ $('#vDel').onclick = async () => {
   vIdx = Math.min(vIdx, shots.length - 1);
   renderViewer();
 };
+
+// ---------- revelar fotos do iPhone / galeria ----------
+let edRenderer = null;
+const ED = { items: [], idx: 0, film: S.film, cam: S.camera, exp: 0, mix: 1, prev: null, busy: false };
+
+function loadImage(file) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file);
+    const im = new Image();
+    im.onload = () => res({ im, url });
+    im.onerror = () => { URL.revokeObjectURL(url); rej(new Error('imagem')); };
+    im.src = url;
+  });
+}
+// desenha a foto num canvas (já na orientação certa) respeitando o limite de memória do Safari
+async function rasterize(file, maxArea, maxSide) {
+  const { im, url } = await loadImage(file);
+  const w = im.naturalWidth, h = im.naturalHeight;
+  const k = Math.min(1, Math.sqrt(maxArea / (w * h)), maxSide / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+  URL.revokeObjectURL(url);
+  return c;
+}
+
+function openEditor(files) {
+  if (!files.length) return;
+  ED.items = files.slice(0, 30).map(f => ({ file: f, date: new Date(f.lastModified || Date.now()) }));
+  if (files.length > 30) toast('Máximo de 30 fotos por vez');
+  ED.idx = 0; ED.film = S.film; ED.cam = S.camera; ED.exp = 0; ED.mix = 1;
+  $('#edExp').value = 0; $('#edMix').value = 1;
+  running = false;
+  if (!edRenderer) edRenderer = new FilmRenderer($('#edCanvas'));
+  $('#editor').hidden = false;
+  buildEdStrips();
+  loadEdItem();
+}
+function buildEdStrips() {
+  $('#edFilms').innerHTML = FILMS.map(f => `<button data-f="${f.id}" class="${f.id === ED.film ? 'on' : ''}">${filmIcon(f)}<span>${f.name}</span></button>`).join('');
+  $('#edCams').innerHTML = CAMERAS.map(c => `<button data-c="${c.id}" class="${c.id === ED.cam ? 'on' : ''}">${cameraIcon(c)}<span>${c.name}</span></button>`).join('');
+  for (const sel of ['#edFilms', '#edCams']) {
+    const strip = $(sel), on = strip.querySelector('.on');
+    if (on) strip.scrollLeft = on.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2;
+  }
+}
+async function loadEdItem() {
+  const n = ED.items.length;
+  $('#edTitle').textContent = n > 1 ? `Revelar ${ED.idx + 1}/${n}` : 'Revelar';
+  $('#edReveal').textContent = n > 1 ? `Revelar ${n} fotos` : 'Revelar';
+  $('#edPrev').hidden = $('#edNext').hidden = n < 2;
+  $('#edPrev').disabled = ED.idx === 0; $('#edNext').disabled = ED.idx === n - 1;
+  try {
+    if (ED.prev) ED.prev.width = 0;
+    ED.prev = await rasterize(ED.items[ED.idx].file, 2.4e6, 1800);
+    drawEd();
+  } catch { toast('Não deu para abrir essa foto'); }
+}
+function edLook(mixOverride) {
+  const C = byId(CAMERAS, ED.cam);
+  const look = buildLook(byId(FILMS, ED.film), { vig: 0 }, C, ED.exp);
+  look.mix = mixOverride == null ? ED.mix : mixOverride;
+  return look;
+}
+function drawEd(mixOverride) {
+  if (!ED.prev) return;
+  const C = byId(CAMERAS, ED.cam), b = C.border;
+  const st = $('#edStage').getBoundingClientRect();
+  const boxW = st.width - 32, boxH = st.height - 30;
+  const A = ED.prev.width / ED.prev.height;
+  const iw0 = A >= 1 ? A : 1, ih0 = A >= 1 ? 1 : 1 / A;
+  const W0 = iw0 + 2 * b.side, H0 = ih0 + b.top + b.bottom;
+  const k = Math.min(boxW / W0, boxH / H0);
+  const fr = $('#edFrame');
+  fr.style.width = W0 * k + 'px'; fr.style.height = H0 * k + 'px';
+  fr.style.padding = `${b.top * k}px ${b.side * k}px ${b.bottom * k}px`;
+  fr.style.background = b.color;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const pw = Math.round(iw0 * k * dpr), ph = Math.round(ih0 * k * dpr);
+  edRenderer.render(ED.prev, [0, 0, 1, 1], edLook(mixOverride), pw, ph, 7);
+  const dt = $('#edDate');
+  if (C.date) {
+    const d = ED.items[ED.idx].date, p = v => String(v).padStart(2, '0');
+    dt.textContent = `'${String(d.getFullYear()).slice(2)}  ${p(d.getMonth() + 1)}  ${p(d.getDate())}`;
+    const fs = Math.min(iw0, ih0) * k * 0.042;
+    dt.style.fontSize = fs + 'px';
+    dt.style.right = (b.side * k + fs * 1.2) + 'px';
+    dt.style.bottom = (b.bottom * k + fs * 0.8) + 'px';
+    dt.hidden = false;
+  } else dt.hidden = true;
+}
+$('#edFilms').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ED.film = b.dataset.f; buildEdStrips(); drawEd(); });
+$('#edCams').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ED.cam = b.dataset.c; buildEdStrips(); drawEd(); });
+$('#edExp').addEventListener('input', e => {
+  ED.exp = +e.target.value;
+  $('#edExpV').textContent = Math.abs(ED.exp) < 0.05 ? '±0.0' : (ED.exp > 0 ? '+' : '−') + Math.abs(ED.exp).toFixed(1);
+  drawEd();
+});
+$('#edMix').addEventListener('input', e => { ED.mix = +e.target.value; $('#edMixV').textContent = Math.round(ED.mix * 100) + '%'; drawEd(); });
+$('#edStage').addEventListener('pointerdown', () => drawEd(0));
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('#edStage').addEventListener(ev, () => drawEd());
+$('#edPrev').onclick = () => { if (ED.idx > 0) { ED.idx--; loadEdItem(); } };
+$('#edNext').onclick = () => { if (ED.idx < ED.items.length - 1) { ED.idx++; loadEdItem(); } };
+function closeEditor() {
+  $('#editor').hidden = true;
+  if (ED.prev) { ED.prev.width = 0; ED.prev = null; }
+  ED.items = [];
+  if ($('#gallery').hidden && $('#viewer').hidden) running = true;
+}
+$('#edCancel').onclick = closeEditor;
+window.addEventListener('resize', () => { if (!$('#editor').hidden) drawEd(); });
+
+$('#edReveal').onclick = async () => {
+  if (ED.busy) return;
+  ED.busy = true;
+  const btn = $('#edReveal'), n = ED.items.length, C = byId(CAMERAS, ED.cam), F = byId(FILMS, ED.film);
+  let lastId = null, ok = 0;
+  const existing = (await store.allShots()).filter(s => s.roll === 0).length;
+  for (let i = 0; i < n; i++) {
+    btn.disabled = true;
+    btn.textContent = n > 1 ? `Revelando ${i + 1}/${n}…` : 'Revelando…';
+    await new Promise(r => setTimeout(r, 30));
+    try {
+      const it = ED.items[i];
+      const full = await rasterize(it.file, 12e6, 4096);
+      if (!capRenderer) capRenderer = new FilmRenderer(document.createElement('canvas'));
+      capRenderer.render(full, [0, 0, 1, 1], edLook(), full.width, full.height, Math.random() * 50);
+      const out = compose(capRenderer.canvas, C, 0, it.date);
+      capRenderer.canvas.width = 1; capRenderer.canvas.height = 1;
+      full.width = full.height = 0;
+      const blob = await toBlob(out, 'image/jpeg', 0.92);
+      const thumb = await makeThumb(out, 420);
+      const w = out.width, h = out.height;
+      out.width = out.height = 0;
+      lastId = await store.addShot({ blob, thumb, w, h, created: Date.now(), camera: C.id, lens: null, focal: null,
+        film: F.id, roll: 0, frame: existing + ok + 1, source: 'iphone' });
+      ok++;
+    } catch (e) { console.error(e); }
+  }
+  btn.disabled = false;
+  ED.busy = false;
+  closeEditor();
+  if (!ok) { toast('Não deu para revelar'); return; }
+  await openGallery();
+  if (shots[0]) setThumb(shots[0].thumb, true);
+  if (ok === 1 && lastId != null) openViewer(lastId);
+  else toast(`${ok} fotos reveladas — toque em "Salvar todas"`);
+};
+
+for (const id of ['#fileCam', '#fileGal']) {
+  $(id).addEventListener('change', e => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    openEditor(files);
+  });
+}
+$('#iphoneBtn').onclick = () => $('#fileCam').click();
+$('#importBtn').onclick = () => $('#fileGal').click();
 
 // ---------- início ----------
 async function start(fromGesture) {

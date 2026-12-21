@@ -81,6 +81,7 @@ export function buildLook(film, lens, camera, comp) {
     halColor: f.halColor,
     vig: f.vig + (lens.vig || 0) + (m.vig || 0),
     soft: (lens.soft || 0) + (m.soft || 0),
+    mix: 1,
   };
 }
 
@@ -116,6 +117,7 @@ uniform float u_hal;
 uniform vec3 u_halColor;
 uniform float u_vig;
 uniform float u_soft;
+uniform float u_mix;
 
 float hash(vec2 p){
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -135,6 +137,7 @@ void main(){
   float shortSide = min(u_out.x, u_out.y);
   vec2 unit = vec2(shortSide / u_out.x, shortSide / u_out.y);
   vec3 c = samp(uv);
+  vec3 c0 = c;
 
   if (u_soft > 0.0) {
     vec2 o = unit * 0.0016;
@@ -190,12 +193,12 @@ void main(){
   float w = 0.35 + 2.4 * l * (1.0 - l);
   g += n * u_grain * w * 2.0;
 
-  gl_FragColor = vec4(clamp(g, 0.0, 1.0), 1.0);
+  gl_FragColor = vec4(mix(c0, clamp(g, 0.0, 1.0), u_mix), 1.0);
 }`;
 
 const UNIFORMS = ['u_tex', 'u_crop', 'u_out', 'u_seed', 'u_exposure', 'u_wb', 'u_contrast', 'u_fade', 'u_roll',
   'u_sat', 'u_green', 'u_shadow', 'u_high', 'u_bw', 'u_bwMix', 'u_grain', 'u_grainSize', 'u_hal', 'u_halColor',
-  'u_vig', 'u_soft'];
+  'u_vig', 'u_soft', 'u_mix'];
 
 export class FilmRenderer {
   constructor(canvas) {
@@ -260,6 +263,7 @@ export class FilmRenderer {
     gl.uniform3fv(u.u_halColor, look.halColor);
     gl.uniform1f(u.u_vig, look.vig);
     gl.uniform1f(u.u_soft, look.soft);
+    gl.uniform1f(u.u_mix, look.mix == null ? 1 : look.mix);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 }

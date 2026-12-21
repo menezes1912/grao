@@ -72,9 +72,15 @@
   </div>
 
   <div class="controls">
-    <button class="thumb-btn" id="thumbBtn" aria-label="Revelados"><img id="thumbImg" alt=""></button>
+    <div class="ctl-side">
+      <button class="thumb-btn" id="thumbBtn" aria-label="Revelados"><img id="thumbImg" alt=""></button>
+      <button class="mini-btn" id="iphoneBtn" aria-label="Câmera do iPhone"><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="11" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><small>IPHONE</small></button>
+    </div>
     <button class="shutter" id="shutter" aria-label="Disparar"><span></span></button>
-    <button class="assist-btn" id="assistBtn" aria-label="Assistente"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4" stroke="currentColor" stroke-width="1.6"/></svg><small>GUIA</small></button>
+    <div class="ctl-side right">
+      <button class="mini-btn" id="importBtn" aria-label="Revelar da galeria"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="15" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 2h12a2 2 0 0 1 2 2v12" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5 18l4-5 3 3 2-2 3 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><small>GALERIA</small></button>
+      <button class="assist-btn" id="assistBtn" aria-label="Assistente"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4" stroke="currentColor" stroke-width="1.6"/></svg><small>GUIA</small></button>
+    </div>
   </div>
 </section>
 
@@ -113,6 +119,31 @@
   <div class="v-actions">
     <button id="vDel" class="ghost">Apagar</button>
     <button id="vSave" class="big-btn">Salvar na galeria</button>
+  </div>
+</section>
+
+
+<!-- Revelar foto do iPhone / galeria -->
+<input type="file" id="fileCam" accept="image/*" capture="environment" hidden>
+<input type="file" id="fileGal" accept="image/*" multiple hidden>
+<section id="editor" class="screen" hidden>
+  <header class="v-head"><button id="edCancel" class="link">Cancelar</button><span id="edTitle" class="ed-title">Revelar</span><span class="link-spacer"></span></header>
+  <div class="ed-stage" id="edStage">
+    <div class="ed-frame" id="edFrame"><canvas id="edCanvas"></canvas><span class="ed-date" id="edDate"></span></div>
+    <div class="ed-tip">Segure a foto para ver o original</div>
+  </div>
+  <div class="ed-panel">
+    <div class="ed-label">FILME</div>
+    <div class="ed-strip" id="edFilms"></div>
+    <div class="ed-label">MOLDURA</div>
+    <div class="ed-strip cams" id="edCams"></div>
+    <label class="ed-slider"><span>Exposição</span><input type="range" id="edExp" min="-2" max="2" step="0.1" value="0"><b id="edExpV">±0.0</b></label>
+    <label class="ed-slider"><span>Intensidade</span><input type="range" id="edMix" min="0" max="1" step="0.05" value="1"><b id="edMixV">100%</b></label>
+  </div>
+  <div class="ed-actions">
+    <button id="edPrev" class="ghost" aria-label="Foto anterior">◀</button>
+    <button id="edReveal" class="big-btn">Revelar</button>
+    <button id="edNext" class="ghost" aria-label="Próxima foto">▶</button>
   </div>
 </section>
 

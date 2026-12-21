@@ -124,3 +124,9 @@ function filmSVG(film) {
 export const cameraIcon = cameraSVG;
 export const lensIcon = lensSVG;
 export const filmIcon = filmSVG;
+
+export function phoneIcon() {
+  return `<svg viewBox="0 0 120 84"><rect x="42" y="4" width="36" height="76" rx="8" fill="#2a2a2c" stroke="#8a8a8e" stroke-width="2"/>
+    <rect x="46" y="10" width="28" height="64" rx="4" fill="#1b2232"/><rect x="54" y="6" width="12" height="3" rx="1.5" fill="#000"/>
+    <circle cx="60" cy="42" r="8" fill="none" stroke="#e8892b" stroke-width="2"/></svg>`;
+}
