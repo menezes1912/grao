@@ -134,6 +134,7 @@ uniform vec3 u_halColor;
 uniform float u_vig;
 uniform float u_soft;
 uniform float u_mix;
+uniform float u_rot;
 
 float hash(vec2 p){
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -150,6 +151,8 @@ vec3 samp(vec2 uv){ return texture2D(u_tex, u_crop.xy + clamp(uv, 0.0, 1.0) * u_
 
 void main(){
   vec2 uv = v_uv;
+  if (u_rot > 0.5) uv = vec2(v_uv.y, 1.0 - v_uv.x);
+  else if (u_rot < -0.5) uv = vec2(1.0 - v_uv.y, v_uv.x);
   float shortSide = min(u_out.x, u_out.y);
   vec2 unit = vec2(shortSide / u_out.x, shortSide / u_out.y);
   vec3 c = samp(uv);
@@ -214,7 +217,7 @@ void main(){
 
 const UNIFORMS = ['u_tex', 'u_crop', 'u_out', 'u_seed', 'u_exposure', 'u_wb', 'u_contrast', 'u_fade', 'u_roll',
   'u_sat', 'u_green', 'u_shadow', 'u_high', 'u_bw', 'u_bwMix', 'u_grain', 'u_grainSize', 'u_hal', 'u_halColor',
-  'u_vig', 'u_soft', 'u_mix'];
+  'u_vig', 'u_soft', 'u_mix', 'u_rot'];
 
 export class FilmRenderer {
   constructor(canvas) {
@@ -254,13 +257,15 @@ export class FilmRenderer {
   }
 
   // cropUV = [x, y, w, h] em coordenadas 0..1 da fonte
-  render(sourceEl, cropUV, look, outW, outH, seed) {
+  // rot: 0, 90 ou -90 (gira a imagem para vídeos gravados com o celular deitado)
+  render(sourceEl, cropUV, look, outW, outH, seed, rot = 0) {
     const gl = this.gl, u = this.u, c = this.canvas;
     if (c.width !== outW || c.height !== outH) { c.width = outW; c.height = outH; }
     gl.viewport(0, 0, outW, outH);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, sourceEl);
     gl.uniform4f(u.u_crop, cropUV[0], cropUV[1], cropUV[2], cropUV[3]);
-    gl.uniform2f(u.u_out, outW, outH);
+    if (rot) gl.uniform2f(u.u_out, outH, outW); else gl.uniform2f(u.u_out, outW, outH);
+    gl.uniform1f(u.u_rot, rot > 0 ? 1 : rot < 0 ? -1 : 0);
     gl.uniform1f(u.u_seed, seed);
     gl.uniform1f(u.u_exposure, look.exposure);
     gl.uniform3fv(u.u_wb, look.wb);

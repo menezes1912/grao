@@ -129,7 +129,12 @@ function loop(t) {
   if (!pw || !ph) return;
   const C = cam();
   const crop = computeCrop(source.w(), source.h(), C.aspect, digital);
-  renderer.render(source.el, crop.uv, buildLook(film(), lens(), C, S.comp), pw, ph, Math.floor(t / 70) % 97);
+  const look = buildLook(film(), lens(), C, S.comp);
+  renderer.render(source.el, crop.uv, look, pw, ph, Math.floor(t / 70) % 97);
+  if (rec) {
+    recRenderer.render(source.el, crop.uv, look, rec.w, rec.h, Math.random() * 97, rec.rot);
+    if (rec.needThumb) { rec.needThumb = false; grabRecThumb(); }
+  }
   if (t - lastAnalysis > 150) {
     lastAnalysis = t;
     const a = analyzer.analyze(source.el, crop, C.aspect === 1);
@@ -508,7 +513,7 @@ async function shoot() {
   }
   busy = false;
 }
-$('#shutter').addEventListener('click', shoot);
+$('#shutter').addEventListener('click', () => (mode === 'video' ? toggleRec() : shoot()));
 
 let thumbUrl = null;
 function setThumb(blob, anim) {
@@ -553,11 +558,11 @@ function renderGallery() {
   let h = '';
   for (const [n, list] of groups) {
     const films = [...new Set(list.map(s => byId(FILMS, s.film).name))].join(', ');
-    const title = n === 0 ? 'Reveladas do iPhone' : `Rolo ${n}`;
-    const unit = n === 0 ? 'foto' : 'pose';
+    const title = n === 0 ? 'Reveladas do iPhone' : n === -1 ? 'Vídeos' : `Rolo ${n}`;
+    const unit = n === 0 ? 'foto' : n === -1 ? 'vídeo' : 'pose';
     h += `<div class="roll"><div class="roll-head"><div><h3>${title}</h3><span>${list.length} ${unit}${list.length > 1 ? 's' : ''} · ${films}</span></div>
-      <button data-roll="${n}">${SEL ? 'Selecionar' : 'Salvar ' + (n === 0 ? 'todas' : 'rolo')}</button></div><div class="roll-grid">`;
-    for (const s of list) h += `<button data-id="${s.id}" class="${SEL && SEL.has(s.id) ? 'picked' : ''}"><img src="${urlFor('t' + s.id, s.thumb)}" alt=""><em>${String(s.frame).padStart(2, '0')}</em></button>`;
+      ${SEL && n === -1 ? '' : `<button data-roll="${n}">${SEL ? 'Selecionar' : 'Salvar ' + (n === 0 ? 'todas' : n === -1 ? 'todos' : 'rolo')}</button>`}</div><div class="roll-grid">`;
+    for (const s of list) h += `<button data-id="${s.id}" class="${SEL && SEL.has(s.id) ? 'picked' : ''}"><img src="${urlFor('t' + s.id, s.thumb)}" alt="">${s.kind === 'video' ? `<em class="vid">▶ ${fmtTime(s.duration || 0)}</em>` : `<em>${String(s.frame).padStart(2, '0')}</em>`}</button>`;
     h += '</div></div>';
   }
   $('#rolls').innerHTML = h;
@@ -571,7 +576,11 @@ $('#rolls').addEventListener('click', e => {
       const ids = shots.filter(s => s.roll === +b.dataset.roll).map(s => s.id);
       const all = ids.every(id => SEL.has(id));
       ids.forEach(id => all ? SEL.delete(id) : SEL.add(id));
-    } else if (b.dataset.id) { const id = +b.dataset.id; SEL.has(id) ? SEL.delete(id) : SEL.add(id); }
+    } else if (b.dataset.id) {
+      const id = +b.dataset.id;
+      if (shots.find(s => s.id === id)?.kind === 'video') { toast('Vídeos não entram na impressão'); return; }
+      SEL.has(id) ? SEL.delete(id) : SEL.add(id);
+    }
     renderGallery();
     return;
   }
@@ -581,7 +590,11 @@ $('#rolls').addEventListener('click', e => {
 $('#thumbBtn').onclick = openGallery;
 $('#galBack').onclick = () => { SEL = null; $('#gallery').hidden = true; running = true; };
 $('#galPrint').onclick = () => { SEL = SEL ? null : new Set(); renderGallery(); };
-$('#selAll').onclick = () => { if (SEL.size === shots.length) SEL.clear(); else shots.forEach(s => SEL.add(s.id)); renderGallery(); };
+$('#selAll').onclick = () => {
+  const photos = shots.filter(s => s.kind !== 'video');
+  if (SEL.size === photos.length) SEL.clear(); else photos.forEach(s => SEL.add(s.id));
+  renderGallery();
+};
 $('#selGo').onclick = () => { if (SEL && SEL.size) openPrint(shots.filter(s => SEL.has(s.id)).reverse()); };
 
 // ---------- foto ----------
@@ -601,12 +614,15 @@ function renderViewer() {
     mid = `${lensIcon(L)}<span>${L.min === L.max ? L.name : `${L.name.replace(/ f.*/, '')} @${s.focal}`}</span>`;
   } else mid = `${phoneIcon()}<span>Foto do iPhone</span>`;
   $('#vGear').innerHTML = `<div>${cameraIcon(C)}<span>${C.name}</span></div><div>${mid}</div><div>${filmIcon(F)}<span>${F.name}</span></div>`;
-  $('#vImg').src = urlFor('f' + s.id, s.blob);
+  const isVid = s.kind === 'video', vv = $('#vVid');
+  $('#vImg').hidden = isVid; vv.hidden = !isVid;
+  if (isVid) { if (vv.dataset.id !== String(s.id)) { vv.src = urlFor('f' + s.id, s.blob); vv.dataset.id = s.id; } }
+  else { vv.pause(); $('#vImg').src = urlFor('f' + s.id, s.blob); }
   const d = new Date(s.created);
   const when = `${d.toLocaleDateString('pt-BR')} ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
-  $('#vMeta').textContent = s.roll === 0 ? `Revelada · ${when}` : `Rolo ${s.roll} · ${String(s.frame).padStart(2, '0')}/${ROLL_SIZE} · ${when}`;
+  $('#vMeta').textContent = isVid ? `Vídeo · ${fmtTime(s.duration || 0)} · ${when}` : s.roll === 0 ? `Revelada · ${when}` : `Rolo ${s.roll} · ${String(s.frame).padStart(2, '0')}/${ROLL_SIZE} · ${when}`;
 }
-$('#vClose').onclick = () => { $('#viewer').hidden = true; };
+$('#vClose').onclick = () => { $('#vVid').pause(); $('#viewer').hidden = true; };
 let vx0 = null;
 $('#vPhoto').addEventListener('touchstart', e => { vx0 = e.touches[0].clientX; }, { passive: true });
 $('#vPhoto').addEventListener('touchend', e => {
@@ -618,7 +634,13 @@ $('#vPhoto').addEventListener('touchend', e => {
 });
 
 async function shareShots(list) {
-  const files = list.map(s => new File([s.blob], `grao_rolo${s.roll}_${String(s.frame).padStart(2, '0')}.jpg`, { type: 'image/jpeg' }));
+  const files = list.map(s => {
+    if (s.kind === 'video') {
+      const ext = (s.mime || '').includes('webm') ? 'webm' : 'mp4';
+      return new File([s.blob], `grao_video_${String(s.frame).padStart(2, '0')}.${ext}`, { type: s.mime || 'video/mp4' });
+    }
+    return new File([s.blob], `grao_rolo${s.roll}_${String(s.frame).padStart(2, '0')}.jpg`, { type: 'image/jpeg' });
+  });
   if (navigator.canShare && navigator.canShare({ files })) {
     try { await navigator.share({ files }); }
     catch (e) { if (e.name !== 'AbortError') toast('Não deu para abrir o compartilhamento'); }
@@ -643,7 +665,8 @@ function confirmBox(text) {
 }
 $('#vDel').onclick = async () => {
   const s = shots[vIdx];
-  if (!await confirmBox('Apagar esta foto do app? Se ela não foi salva na galeria, some para sempre.')) return;
+  if (!await confirmBox(s.kind === 'video' ? 'Apagar este vídeo do app? Se ele não foi salvo na galeria, some para sempre.' : 'Apagar esta foto do app? Se ela não foi salva na galeria, some para sempre.')) return;
+  $('#vVid').pause();
   await store.deleteShot(s.id);
   for (const k of ['t' + s.id, 'f' + s.id]) if (urls.has(k)) { URL.revokeObjectURL(urls.get(k)); urls.delete(k); }
   shots.splice(vIdx, 1);
@@ -653,6 +676,112 @@ $('#vDel').onclick = async () => {
   vIdx = Math.min(vIdx, shots.length - 1);
   renderViewer();
 };
+
+// ---------- vídeo ----------
+let mode = 'foto', rec = null, recRenderer = null, micStream = null, recTimer = 0;
+const recCanvas = $('#recCanvas');
+const MAX_REC = 5 * 60;
+
+async function setMode(m) {
+  if (rec || m === mode) return;
+  mode = m;
+  document.querySelectorAll('#mode button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  $('#shutter').classList.toggle('video', m === 'video');
+  if (m !== 'video') return;
+  if (!window.MediaRecorder || !recCanvas.captureStream) { toast('Este aparelho não grava vídeo pelo navegador'); return; }
+  if (!micStream && navigator.mediaDevices?.getUserMedia) {
+    try { micStream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch { micStream = null; toast('Sem microfone: o vídeo sai sem som'); }
+    // no iPhone, pedir o microfone às vezes pausa a câmera: reativa
+    if (source && source.kind === 'camera') {
+      if (track && track.readyState === 'ended') await startCamera();
+      else $('#video').play().catch(() => {});
+    }
+  }
+  toast('Modo vídeo: toque no botão vermelho para gravar');
+}
+document.querySelectorAll('#mode button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.m)));
+
+function pickMime() {
+  const opts = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
+  for (const t of opts) if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) return t;
+  return '';
+}
+const fmtTime = sec => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+
+function grabRecThumb() {
+  const r = rec;
+  const k = 420 / Math.max(recCanvas.width, recCanvas.height);
+  const t = document.createElement('canvas');
+  t.width = Math.round(recCanvas.width * k); t.height = Math.round(recCanvas.height * k);
+  t.getContext('2d').drawImage(recCanvas, 0, 0, t.width, t.height);
+  toBlob(t, 'image/jpeg', 0.8).then(b => { r.thumb = b; t.width = t.height = 0; }).catch(() => {});
+}
+
+function toggleRec() { if (rec) stopRec(); else startRec(); }
+
+function startRec() {
+  if (!source || !source.ready()) return;
+  if (!window.MediaRecorder || !recCanvas.captureStream) { toast('Este aparelho não grava vídeo pelo navegador'); return; }
+  const C = cam();
+  const rot = motion.available ? motion.orientation : 0;
+  // tamanho do vídeo: lado menor 1080, lado maior no máximo 1920
+  let iw, ih;
+  if (C.aspect >= 1) { ih = 1080; iw = 1080 * C.aspect; } else { iw = 1080; ih = 1080 / C.aspect; }
+  const k = Math.min(1, 1920 / Math.max(iw, ih));
+  iw = Math.round(iw * k / 2) * 2; ih = Math.round(ih * k / 2) * 2;
+  const w = rot ? ih : iw, h = rot ? iw : ih;
+  if (!recRenderer) recRenderer = new FilmRenderer(recCanvas);
+  const crop = computeCrop(source.w(), source.h(), C.aspect, digital);
+  recRenderer.render(source.el, crop.uv, buildLook(film(), lens(), C, S.comp), w, h, 1, rot);
+  const tracks = [...recCanvas.captureStream(30).getVideoTracks()];
+  if (micStream) tracks.push(...micStream.getAudioTracks().filter(t => t.readyState === 'live'));
+  const mime = pickMime();
+  let mr;
+  try {
+    mr = new MediaRecorder(new MediaStream(tracks), mime ? { mimeType: mime, videoBitsPerSecond: 12e6 } : { videoBitsPerSecond: 12e6 });
+  } catch (e) { console.error(e); toast('Não deu para começar a gravar'); return; }
+  rec = { mr, chunks: [], start: performance.now(), rot, w, h, mime: mr.mimeType || mime || 'video/mp4', thumb: null, needThumb: true,
+    camera: C.id, lens: lens().id, focal: S.focal, film: film().id };
+  const r = rec;
+  mr.ondataavailable = e => { if (e.data && e.data.size) r.chunks.push(e.data); };
+  mr.onstop = () => finishRec(r);
+  mr.start(1000);
+  $('#shutter').classList.add('recording');
+  $('#rec').hidden = false; $('#recTime').textContent = '00:00';
+  document.querySelectorAll('#mode button, .sel, #thumbBtn, #iphoneBtn, #importBtn').forEach(b => { b.disabled = true; });
+  recTimer = setInterval(() => {
+    const sec = (performance.now() - r.start) / 1000;
+    $('#recTime').textContent = fmtTime(sec);
+    if (sec >= MAX_REC) stopRec();
+  }, 250);
+}
+
+function stopRec() {
+  if (!rec) return;
+  if (rec.mr.state !== 'inactive') rec.mr.stop();
+}
+
+async function finishRec(r) {
+  clearInterval(recTimer);
+  r.duration = (performance.now() - r.start) / 1000;
+  rec = null;
+  $('#shutter').classList.remove('recording');
+  $('#rec').hidden = true;
+  document.querySelectorAll('#mode button, .sel, #thumbBtn, #iphoneBtn, #importBtn').forEach(b => { b.disabled = false; });
+  const type = r.mime.split(';')[0];
+  const blob = new Blob(r.chunks, { type });
+  if (!blob.size || r.duration < 0.5) { toast('Vídeo muito curto'); return; }
+  try {
+    await new Promise(res => setTimeout(res, 50));
+    const thumb = r.thumb || await (async () => { const c = document.createElement('canvas'); c.width = 4; c.height = 4; return toBlob(c, 'image/jpeg', 0.5); })();
+    const count = (await store.allShots()).filter(s => s.roll === -1).length;
+    await store.addShot({ kind: 'video', blob, thumb, w: r.w, h: r.h, duration: r.duration, mime: type, created: Date.now(),
+      camera: r.camera, lens: r.lens, focal: r.focal, film: r.film, roll: -1, frame: count + 1 });
+    setThumb(thumb, true);
+    toast(`Vídeo de ${fmtTime(r.duration)} salvo em Revelados`);
+  } catch (e) { console.error(e); toast('Não deu para guardar o vídeo'); }
+}
 
 // ---------- revelar fotos do iPhone / galeria ----------
 let edRenderer = null;
@@ -1079,6 +1208,7 @@ async function start(fromGesture) {
 }
 
 document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' && rec) stopRec();
   if (document.visibilityState !== 'visible' || !source || source.kind !== 'camera') return;
   if (track && track.readyState === 'ended') startCamera();
   else $('#video').play().catch(() => {});
