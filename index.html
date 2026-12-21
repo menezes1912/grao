@@ -96,25 +96,20 @@
       <button class="assist-btn" id="assistBtn" aria-label="Assistente"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4" stroke="currentColor" stroke-width="1.6"/></svg><small>GUIA</small></button>
     </div>
   </div>
+
+  <!-- Seletor: fica no lugar dos botões, o visor continua aparecendo -->
+  <div class="sheet" id="sheet" hidden>
+    <div class="sheet-head">
+      <div class="sheet-tabs" id="sheetTabs"><button data-kind="camera">Câmera</button><button data-kind="lens">Lente</button><button data-kind="film">Filme</button></div>
+      <button class="sheet-undo" id="sheetUndo" aria-label="Voltar ao que estava">↺</button>
+      <button class="sheet-ok" id="sheetUse">Pronto</button>
+    </div>
+    <div class="sheet-strip" id="sheetStrip"></div>
+    <div class="sheet-info"><b id="sheetName"></b><span id="sheetCount"></span><p id="sheetDesc"></p></div>
+    <div class="sheet-colors" id="sheetColors" hidden></div>
+  </div>
 </section>
 
-<!-- Seletor -->
-<div class="sheet" id="sheet" hidden>
-  <div class="sheet-card">
-    <div class="sheet-head"><span id="sheetKind">FILME</span><span id="sheetCount">1/6</span><button id="sheetClose" aria-label="Fechar">✕</button></div>
-    <div class="sheet-icon" id="sheetIcon"></div>
-    <div class="sheet-name" id="sheetName"></div>
-    <div class="sheet-desc" id="sheetDesc"></div>
-    <div class="sheet-nav">
-      <button id="sheetPrev" aria-label="Anterior">◀</button>
-      <button id="sheetUse" class="use">Usar este</button>
-      <button id="sheetNext" aria-label="Próximo">▶</button>
-    </div>
-    <div class="sheet-colors" id="sheetColors" hidden></div>
-    <div class="sheet-strip" id="sheetStrip"></div>
-    <div class="sheet-foot" id="sheetFoot"></div>
-  </div>
-</div>
 
 <!-- Revelados -->
 <section id="gallery" class="screen" hidden>

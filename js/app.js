@@ -468,28 +468,18 @@ const KINDS = {
   film: { label: 'FILME', list: FILMS, icon: filmIcon, cur: () => S.film },
 };
 let sheet = null;
+// escolha ao vivo: a faixa fica no lugar dos botões e cada opção já aparece no visor
 function openSheet(kind) {
+  if (!sheet) sheet = { orig: { camera: S.camera, lens: S.lens, focal: S.focal, film: S.film, frame: S.frame } };
+  sheet.kind = kind;
   const K = KINDS[kind];
-  sheet = { kind, idx: Math.max(0, K.list.findIndex(x => x.id === K.cur())) };
-  renderSheet();
+  sheet.idx = Math.max(0, K.list.findIndex(x => x.id === K.cur()));
+  document.querySelectorAll('#sheetTabs button').forEach(b => b.classList.toggle('on', b.dataset.kind === kind));
+  $('#sheetStrip').innerHTML = K.list.map((x, i) => `<button data-i="${i}"><span class="si">${K.icon(x)}</span><span class="sn">${x.name}</span></button>`).join('');
+  $('#camera').classList.add('picking');
   $('#sheet').hidden = false;
-}
-function renderSheet() {
-  const K = KINDS[sheet.kind], it = K.list[sheet.idx];
-  $('#sheetKind').textContent = K.label;
-  $('#sheetCount').textContent = `${sheet.idx + 1}/${K.list.length}`;
-  $('#sheetIcon').innerHTML = K.icon(it);
-  $('#sheetName').textContent = it.name;
-  $('#sheetDesc').textContent = it.desc;
-  $('#sheetStrip').innerHTML = K.list.map((x, i) => `<button data-i="${i}" class="${i === sheet.idx ? 'on' : ''}">${K.icon(x)}</button>`).join('');
-  let foot = '';
-  if (sheet.kind === 'camera' && source) foot = source.kind === 'demo' ? 'Modo demonstração (sem câmera)' : `Sensor em uso: ${source.w()}×${source.h()}`;
-  if (sheet.kind === 'lens' && source && source.kind === 'camera') foot = caps && caps.zoom ? `Zoom do aparelho: até ${Math.round(caps.zoom.max)}×` : 'Zoom por recorte digital';
-  $('#sheetFoot').textContent = foot;
-  const sc = $('#sheetColors');
-  sc.hidden = sheet.kind !== 'camera';
-  if (!sc.hidden) sc.innerHTML = '<span>Moldura</span>' + colorDots(S.frame, it);
-  selectItem(sheet.kind, it);
+  showSheetItem();
+  requestAnimationFrame(() => centerItem(sheet.idx, false));
 }
 function selectItem(kind, it) {
   if (kind === 'camera' && S.camera !== it.id) { S.camera = it.id; fitVF(); }
@@ -501,6 +491,51 @@ function selectItem(kind, it) {
   if (kind === 'film') S.film = it.id;
   updateSelectors(); save();
 }
+function closeSheet() { sheet = null; $('#sheet').hidden = true; $('#camera').classList.remove('picking'); }
+function showSheetItem() {
+  const K = KINDS[sheet.kind], it = K.list[sheet.idx];
+  $('#sheetName').textContent = it.name;
+  $('#sheetCount').textContent = `${sheet.idx + 1}/${K.list.length}`;
+  $('#sheetDesc').textContent = it.desc;
+  [...$('#sheetStrip').children].forEach((b, i) => b.classList.toggle('on', i === sheet.idx));
+  const sc = $('#sheetColors');
+  sc.hidden = sheet.kind !== 'camera';
+  if (!sc.hidden) sc.innerHTML = '<span>Moldura</span>' + colorDots(S.frame, it);
+  selectItem(sheet.kind, it);
+}
+let autoScroll = false, scrollT = 0;
+function centerItem(i, smooth) {
+  const strip = $('#sheetStrip'), b = strip.children[i];
+  if (!b) return;
+  autoScroll = true;
+  strip.scrollTo({ left: b.offsetLeft + b.offsetWidth / 2 - strip.clientWidth / 2, behavior: smooth ? 'smooth' : 'auto' });
+  setTimeout(() => { autoScroll = false; }, smooth ? 450 : 80);
+}
+// arrastando a faixa: a opção que para no meio é aplicada no visor
+$('#sheetStrip').addEventListener('scroll', () => {
+  if (autoScroll || !sheet) return;
+  clearTimeout(scrollT);
+  scrollT = setTimeout(() => {
+    const strip = $('#sheetStrip'), mid = strip.scrollLeft + strip.clientWidth / 2;
+    let best = 0, bd = Infinity;
+    [...strip.children].forEach((b, i) => { const d = Math.abs(b.offsetLeft + b.offsetWidth / 2 - mid); if (d < bd) { bd = d; best = i; } });
+    if (best !== sheet.idx) { sheet.idx = best; showSheetItem(); }
+  }, 70);
+}, { passive: true });
+$('#sheetStrip').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || !sheet) return;
+  sheet.idx = +b.dataset.i; showSheetItem(); centerItem(sheet.idx, true);
+});
+$('#sheetTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b && sheet) openSheet(b.dataset.kind); });
+$('#sheetUse').onclick = closeSheet;
+$('#sheetUndo').onclick = () => {
+  if (!sheet) return;
+  const o = sheet.orig;
+  selectItem('camera', byId(CAMERAS, o.camera)); selectItem('lens', byId(LENSES, o.lens)); selectItem('film', byId(FILMS, o.film));
+  S.focal = o.focal; S.frame = o.frame; buildRuler(); applyFocal(); save();
+  openSheet(sheet.kind);
+  toast('Voltou ao que estava');
+};
 function colorDots(cur, cam) {
   return FRAME_COLORS.map(f => `<button data-color="${f.id}" class="dot${f.id === cur ? ' on' : ''}" style="background:${f.hex || cam.border.color}" aria-label="${f.name}"></button>`).join('');
 }
@@ -508,20 +543,6 @@ $('#sheetColors').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   S.frame = b.dataset.color; save();
   $('#sheetColors').innerHTML = '<span>Moldura</span>' + colorDots(S.frame, cam());
-  toast('Cor da moldura: ' + byId(FRAME_COLORS, S.frame).name);
-});
-const stepSheet = d => { const n = KINDS[sheet.kind].list.length; sheet.idx = (sheet.idx + d + n) % n; renderSheet(); };
-$('#sheetPrev').onclick = () => stepSheet(-1);
-$('#sheetNext').onclick = () => stepSheet(1);
-$('#sheetUse').onclick = $('#sheetClose').onclick = () => { $('#sheet').hidden = true; };
-$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') $('#sheet').hidden = true; });
-$('#sheetStrip').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { sheet.idx = +b.dataset.i; renderSheet(); } });
-let sx0 = null;
-$('.sheet-card').addEventListener('touchstart', e => { sx0 = e.touches[0].clientX; }, { passive: true });
-$('.sheet-card').addEventListener('touchend', e => {
-  if (sx0 == null) return;
-  const dx = e.changedTouches[0].clientX - sx0; sx0 = null;
-  if (Math.abs(dx) > 50 && !e.target.closest('.sheet-strip')) stepSheet(dx < 0 ? 1 : -1);
 });
 document.querySelectorAll('.sel').forEach(b => b.addEventListener('click', () => openSheet(b.dataset.kind)));
 
