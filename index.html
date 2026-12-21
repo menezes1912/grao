@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Grão">
+<meta name="theme-color" content="#0b0b0b">
+<title>Grão</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<video id="video" playsinline muted autoplay></video>
+
+<!-- Abertura -->
+<section id="intro" class="screen">
+  <div class="intro-inner">
+    <img src="icons/icon-512.png" alt="" class="intro-logo">
+    <h1>Grão</h1>
+    <p class="tag">Fotos com alma de filme.</p>
+    <button id="startBtn" class="big-btn">Carregar filme</button>
+    <p class="intro-note">As fotos ficam só neste aparelho. Toque em <b>Salvar</b> para mandar para a galeria.</p>
+    <div id="installHint" class="install" hidden>
+      <b>Para instalar:</b> no Safari, toque em <span class="ico-share">⬆︎</span> Compartilhar → <b>Adicionar à Tela de Início</b>.
+    </div>
+  </div>
+</section>
+
+<!-- Câmera -->
+<section id="camera" class="screen" hidden>
+  <div class="top-plate">
+    <div class="counter-win"><span id="counter">00</span></div>
+    <div class="prism"><div class="prism-glass"><i id="led"></i></div></div>
+    <button class="dial" id="gridBtn" aria-label="Grade"><span></span></button>
+  </div>
+
+  <div class="vf-wrap" id="vfWrap">
+    <div class="vf" id="vf">
+      <canvas id="view"></canvas>
+      <div class="grid" id="grid"><i></i><i></i><i></i><i></i></div>
+      <div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
+
+      <div class="meter" id="meter">
+        <div class="meter-scale" id="meterScale"></div>
+        <div class="meter-comp" id="meterComp"></div>
+        <div class="meter-needle" id="meterNeedle"></div>
+      </div>
+      <div class="ev-readout" id="evReadout">±0.0</div>
+      <div class="film-badge" id="filmBadge">★ OURO 200</div>
+      <div class="demo-badge" id="demoBadge" hidden>DEMO · sem câmera</div>
+
+      <div class="level" id="level"><i class="ref l"></i><i class="ref r"></i><div class="level-line" id="levelLine"></div></div>
+      <div class="reticle"></div>
+      <div class="subject" id="subject"></div>
+      <div class="target" id="target"></div>
+
+      <div class="hint" id="hint"></div>
+      <div class="focal-pop" id="focalPop">50mm</div>
+      <div class="ruler" id="ruler"><div class="ruler-track" id="rulerTrack"></div><div class="ruler-mark"></div></div>
+      <div class="flash" id="flash"></div>
+    </div>
+  </div>
+
+  <div class="selectors">
+    <button class="sel" data-kind="camera"><span class="sel-k">CÂMERA</span><span class="sel-n" id="selCamera"></span><span class="sel-i" id="icoCamera"></span></button>
+    <button class="sel" data-kind="lens"><span class="sel-k">LENTE</span><span class="sel-n" id="selLens"></span><span class="sel-i" id="icoLens"></span></button>
+    <button class="sel" data-kind="film"><span class="sel-k">FILME</span><span class="sel-n" id="selFilm"></span><span class="sel-i" id="icoFilm"></span></button>
+  </div>
+
+  <div class="controls">
+    <button class="thumb-btn" id="thumbBtn" aria-label="Revelados"><img id="thumbImg" alt=""></button>
+    <button class="shutter" id="shutter" aria-label="Disparar"><span></span></button>
+    <button class="assist-btn" id="assistBtn" aria-label="Assistente"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4" stroke="currentColor" stroke-width="1.6"/></svg><small>GUIA</small></button>
+  </div>
+</section>
+
+<!-- Seletor -->
+<div class="sheet" id="sheet" hidden>
+  <div class="sheet-card">
+    <div class="sheet-head"><span id="sheetKind">FILME</span><span id="sheetCount">1/6</span><button id="sheetClose" aria-label="Fechar">✕</button></div>
+    <div class="sheet-icon" id="sheetIcon"></div>
+    <div class="sheet-name" id="sheetName"></div>
+    <div class="sheet-desc" id="sheetDesc"></div>
+    <div class="sheet-nav">
+      <button id="sheetPrev" aria-label="Anterior">◀</button>
+      <button id="sheetUse" class="use">Usar este</button>
+      <button id="sheetNext" aria-label="Próximo">▶</button>
+    </div>
+    <div class="sheet-strip" id="sheetStrip"></div>
+    <div class="sheet-foot" id="sheetFoot"></div>
+  </div>
+</div>
+
+<!-- Revelados -->
+<section id="gallery" class="screen" hidden>
+  <header class="g-head">
+    <button id="galBack" class="link">‹ Câmera</button>
+    <h2>Revelados</h2>
+    <span id="galCount"></span>
+  </header>
+  <div id="rolls" class="rolls"></div>
+</section>
+
+<!-- Foto -->
+<section id="viewer" class="screen" hidden>
+  <header class="v-head"><button id="vClose" class="link">‹ Voltar</button><span id="vMeta"></span></header>
+  <div class="v-gear" id="vGear"></div>
+  <div class="v-photo" id="vPhoto"><img id="vImg" alt=""></div>
+  <div class="v-actions">
+    <button id="vDel" class="ghost">Apagar</button>
+    <button id="vSave" class="big-btn">Salvar na galeria</button>
+  </div>
+</section>
+
+<div class="toast" id="toast"></div>
+<div class="confirm" id="confirm" hidden><div class="confirm-card"><p id="confirmText"></p><div><button id="confirmNo" class="ghost">Cancelar</button><button id="confirmYes" class="danger">Apagar</button></div></div></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
