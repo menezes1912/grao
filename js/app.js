@@ -1259,7 +1259,7 @@ $('#iphoneBtn').onclick = () => $('#fileCam').click();
 $('#importBtn').onclick = () => $('#fileGal').click();
 
 // ---------- impressão (PDF no tamanho real) ----------
-const PR = Object.assign({ paper: 'a4', orient: 'retrato', size: 'real', margin: 'normal', copies: 1, marks: true, cw: 10, ch: 15 },
+const PR = Object.assign({ paper: 'a4', orient: 'retrato', size: 'real', margin: 'normal', copies: 1, marks: true, cw: 10, ch: 15, pw: 3, ph: 5, fill: false },
   JSON.parse(localStorage.getItem('grao.print') || '{}'));
 PR.items = []; PR.pdf = null;
 const MARGINS = [{ id: 'nenhuma', name: 'Sem margem', m: 0, g: 0 }, { id: 'fina', name: 'Fina', m: 3, g: 2 }, { id: 'normal', name: 'Normal', m: 8, g: 4 }];
@@ -1270,28 +1270,25 @@ function thumbImg(sh) {
   return thumbImgs.get(sh.id);
 }
 
-function paperMM() {
+function paperMM(orient = PR.orient) {
   let w, h;
   if (PR.paper === 'custom') { w = clamp(+PR.cw || 10, 3, 120) * 10; h = clamp(+PR.ch || 15, 3, 120) * 10; }
   else { const p = byId(PAPERS, PR.paper); w = p.w; h = p.h; }
-  const portrait = PR.orient === 'retrato';
+  const portrait = orient === 'retrato';
   if ((w > h) === portrait && w !== h) [w, h] = [h, w];
   return { PW: w, PH: h };
 }
 function boxFor(sh) {
   let w, h;
   if (PR.size === 'real') { const p = byId(CAMERAS, sh.camera).print || { w: 100, h: 150 }; w = p.w; h = p.h; }
+  else if (PR.size === 'custom') { w = clamp(+PR.pw || 3, 1, 100) * 10; h = clamp(+PR.ph || 5, 1, 100) * 10; }
   else { const z = byId(PHOTO_SIZES, PR.size); w = z.w; h = z.h; }
   const land = sh.w > sh.h;
   if (w !== h && (w > h) !== land) [w, h] = [h, w];
   return { bw: w, bh: h };
 }
-function layoutPrint() {
-  const { PW, PH } = paperMM();
-  const M = byId(MARGINS, PR.margin), m = M.m, gap = M.g;
-  const AW = PW - 2 * m, AH = PH - 2 * m;
-  const list = [];
-  for (const sh of PR.items) for (let c = 0; c < PR.copies; c++) list.push(sh);
+// arruma as fotos em fileiras, enchendo cada folha antes de abrir outra
+function packPages(list, AW, AH, gap) {
   const pages = [];
   const usedH = pg => pg.rows.reduce((t, r) => t + r.h, 0) + gap * Math.max(0, pg.rows.length - 1);
   const place = (pg, it) => {
@@ -1310,6 +1307,31 @@ function layoutPrint() {
     const it = { sh, bw: bw * k, bh: bh * k };
     if (!pages.some(pg => place(pg, it))) { const pg = { rows: [] }; pages.push(pg); place(pg, it); }
   }
+  pages.forEach(pg => { pg.usedH = usedH(pg); });
+  return pages;
+}
+// quantas fotos (iguais a esta) cabem numa folha
+function capacity(sample, orient = PR.orient) {
+  if (!sample) return 0;
+  const { PW, PH } = paperMM(orient), M = byId(MARGINS, PR.margin);
+  const pages = packPages(new Array(600).fill(sample), PW - 2 * M.m, PH - 2 * M.m, M.g);
+  return pages[0].rows.reduce((t, r) => t + r.items.length, 0);
+}
+function printList() {
+  const n = PR.items.length, list = [];
+  if (PR.fill && n) {
+    const cap = Math.max(1, capacity(PR.items[0]));
+    const total = cap * Math.ceil(n / cap);
+    for (let i = 0; i < total; i++) list.push(PR.items[i % n]);
+  } else for (const sh of PR.items) for (let c = 0; c < PR.copies; c++) list.push(sh);
+  return list;
+}
+function layoutPrint() {
+  const { PW, PH } = paperMM();
+  const M = byId(MARGINS, PR.margin), m = M.m, gap = M.g;
+  const AW = PW - 2 * m, AH = PH - 2 * m;
+  const pages = packPages(printList(), AW, AH, gap);
+  const usedH = pg => pg.usedH;
   for (const pg of pages) {
     let y = m + (AH - usedH(pg)) / 2;
     pg.items = [];
@@ -1363,10 +1385,13 @@ function renderPrintPanel() {
   chips($('#prPaper'), PAPERS, PR.paper, x => x.name, x => x.w ? '' : 'cm');
   $('#prCustom').hidden = PR.paper !== 'custom';
   chips($('#prOrient'), [{ id: 'retrato', name: 'Em pé' }, { id: 'paisagem', name: 'Deitada' }], PR.orient);
-  const sizes = PHOTO_SIZES.filter(sizeFits);
+  const sizes = PHOTO_SIZES.filter(z => z.id === 'custom' || sizeFits(z));
   if (!sizes.find(z => z.id === PR.size)) PR.size = 'real';
   chips($('#prSize'), sizes, PR.size, x => x.name, x => x.id === 'real' ? 'da moldura' : '');
+  $('#prPhotoCustom').hidden = PR.size !== 'custom';
   chips($('#prMargin'), MARGINS, PR.margin);
+  $('#prFill').checked = PR.fill;
+  $('#prCopiesRow').classList.toggle('off', PR.fill);
   $('#prCopies').textContent = PR.copies;
   $('#prMarks').checked = PR.marks;
   PR.pdf = null;
@@ -1396,8 +1421,22 @@ async function renderPrintPreview() {
   canvases.forEach(c => box.appendChild(c));
   const per = L.pages.length ? Math.max(...L.pages.map(p => p.items.length)) : 0;
   const fmt = v => (v / 10).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
-  const total = PR.items.length * PR.copies;
-  $('#prSummary').textContent = `Folha ${fmt(L.PW)} × ${fmt(L.PH)} cm · até ${per} foto${per > 1 ? 's' : ''} por folha · ${L.pages.length} folha${L.pages.length > 1 ? 's' : ''} · ${total} cópia${total > 1 ? 's' : ''}`;
+  const total = L.pages.reduce((t, p) => t + p.items.length, 0);
+  const s1 = PR.items[0];
+  const cap = capacity(s1), other = capacity(s1, PR.orient === 'retrato' ? 'paisagem' : 'retrato');
+  const bx = s1 ? boxFor(s1) : null;
+  const sizeTxt = PR.size === 'fill' ? 'ocupando a folha' : bx ? `de ${fmt(bx.bw)} × ${fmt(bx.bh)} cm` : '';
+  let fit = `Cabem <b>${cap} foto${cap > 1 ? 's' : ''}</b> ${sizeTxt} por folha`;
+  if (other > cap) fit += ` · <button class="pr-flip" id="prFlip">folha ${PR.orient === 'retrato' ? 'deitada' : 'em pé'}: ${other} ›</button>`;
+  $('#prFit').innerHTML = fit;
+  const flip = $('#prFlip');
+  if (flip) flip.onclick = () => { PR.orient = PR.orient === 'retrato' ? 'paisagem' : 'retrato'; renderPrintPanel(); };
+  const free = PR.fill || PR.size === 'real' ? 0 : cap * L.pages.length - total;
+  $('#prSummary').textContent = `Folha ${fmt(L.PW)} × ${fmt(L.PH)} cm · ${total} foto${total > 1 ? 's' : ''} em ${L.pages.length} folha${L.pages.length > 1 ? 's' : ''}` +
+    (free > 0 ? ` · sobram ${free} espaço${free > 1 ? 's' : ''}` : '');
+  $('#prFillHint').textContent = PR.fill
+    ? `${PR.items.length} foto${PR.items.length > 1 ? 's' : ''} repetida${PR.items.length > 1 ? 's' : ''} até completar ${cap} por folha`
+    : 'repete as fotos escolhidas até completar a folha, sem desperdício';
 }
 
 function openPrint(items) {
@@ -1414,6 +1453,9 @@ for (const id of ['#prCw', '#prCh']) $(id).addEventListener('change', () => { PR
 $('#prMinus').onclick = () => { PR.copies = Math.max(1, PR.copies - 1); renderPrintPanel(); };
 $('#prPlus').onclick = () => { PR.copies = Math.min(50, PR.copies + 1); renderPrintPanel(); };
 $('#prMarks').onchange = e => { PR.marks = e.target.checked; renderPrintPanel(); };
+$('#prFill').onchange = e => { PR.fill = e.target.checked; renderPrintPanel(); };
+$('#prPw').value = PR.pw; $('#prPh').value = PR.ph;
+for (const id of ['#prPw', '#prPh']) $(id).addEventListener('change', () => { PR.pw = +$('#prPw').value; PR.ph = +$('#prPh').value; renderPrintPanel(); });
 
 // PDF mínimo: uma imagem JPEG por página, no tamanho exato do papel
 function buildPdf(pages) {

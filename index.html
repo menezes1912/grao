@@ -171,6 +171,7 @@
 <section id="print" class="screen" hidden>
   <header class="v-head"><button id="prBack" class="link">‹ Voltar</button><span class="ed-title">Impressão</span><span class="link-spacer"></span></header>
   <div class="pr-preview" id="prPreview"></div>
+  <div class="pr-fit" id="prFit"></div>
   <div class="pr-summary" id="prSummary"></div>
   <div class="pr-panel">
     <div class="ed-label">PAPEL</div>
@@ -183,9 +184,14 @@
     <div class="ed-strip chips" id="prOrient"></div>
     <div class="ed-label">TAMANHO DE CADA FOTO</div>
     <div class="ed-strip chips" id="prSize"></div>
+    <div class="pr-custom" id="prPhotoCustom" hidden>
+      <input type="number" id="prPw" min="1" max="100" step="0.1" inputmode="decimal"> <span>×</span>
+      <input type="number" id="prPh" min="1" max="100" step="0.1" inputmode="decimal"> <span>cm (largura × altura da foto)</span>
+    </div>
     <div class="ed-label">MARGEM</div>
     <div class="ed-strip chips" id="prMargin"></div>
-    <div class="pr-row">
+    <label class="pr-fill"><input type="checkbox" id="prFill"> <span><b>Preencher a folha toda</b><small id="prFillHint">repete as fotos escolhidas até completar a folha, sem desperdício</small></span></label>
+    <div class="pr-row" id="prCopiesRow">
       <span>Cópias de cada</span>
       <div class="stepper"><button id="prMinus">−</button><b id="prCopies">1</b><button id="prPlus">+</button></div>
       <label class="pr-check"><input type="checkbox" id="prMarks" checked> Marcas de corte</label>
