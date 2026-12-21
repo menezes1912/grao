@@ -1,5 +1,5 @@
 import { FILMS, FilmRenderer, buildLook } from './film.js';
-import { CAMERAS, LENSES, BASE_FOCAL, cameraIcon, lensIcon, filmIcon, phoneIcon } from './gear.js';
+import { CAMERAS, LENSES, BASE_FOCAL, cameraIcon, lensIcon, filmIcon, phoneIcon, FRAME_COLORS, PAPERS, PHOTO_SIZES } from './gear.js';
 import { Motion, Analyzer } from './assist.js';
 import * as store from './store.js';
 
@@ -8,7 +8,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ROLL_SIZE = 36;
 
 // ---------- estado ----------
-const S = Object.assign({ camera: 'slr', lens: 'z3570', film: 'ouro', focal: 50, comp: 0, grid: true, assist: true },
+const S = Object.assign({ camera: 'slr', lens: 'z3570', film: 'ouro', focal: 50, comp: 0, grid: true, assist: true, frame: 'branco' },
   JSON.parse(localStorage.getItem('grao.settings') || '{}'));
 const roll = Object.assign({ n: 1, frame: 0 }, JSON.parse(localStorage.getItem('grao.roll') || '{}'));
 let saveT = 0;
@@ -324,6 +324,9 @@ function renderSheet() {
   if (sheet.kind === 'camera' && source) foot = source.kind === 'demo' ? 'Modo demonstração (sem câmera)' : `Sensor em uso: ${source.w()}×${source.h()}`;
   if (sheet.kind === 'lens' && source && source.kind === 'camera') foot = caps && caps.zoom ? `Zoom do aparelho: até ${Math.round(caps.zoom.max)}×` : 'Zoom por recorte digital';
   $('#sheetFoot').textContent = foot;
+  const sc = $('#sheetColors');
+  sc.hidden = sheet.kind !== 'camera';
+  if (!sc.hidden) sc.innerHTML = '<span>Moldura</span>' + colorDots(S.frame, it);
   selectItem(sheet.kind, it);
 }
 function selectItem(kind, it) {
@@ -336,6 +339,15 @@ function selectItem(kind, it) {
   if (kind === 'film') S.film = it.id;
   updateSelectors(); save();
 }
+function colorDots(cur, cam) {
+  return FRAME_COLORS.map(f => `<button data-color="${f.id}" class="dot${f.id === cur ? ' on' : ''}" style="background:${f.hex || cam.border.color}" aria-label="${f.name}"></button>`).join('');
+}
+$('#sheetColors').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  S.frame = b.dataset.color; save();
+  $('#sheetColors').innerHTML = '<span>Moldura</span>' + colorDots(S.frame, cam());
+  toast('Cor da moldura: ' + byId(FRAME_COLORS, S.frame).name);
+});
 const stepSheet = d => { const n = KINDS[sheet.kind].list.length; sheet.idx = (sheet.idx + d + n) % n; renderSheet(); };
 $('#sheetPrev').onclick = () => stepSheet(-1);
 $('#sheetNext').onclick = () => stepSheet(1);
@@ -396,7 +408,19 @@ function shutterSound() {
 
 const toBlob = (c, type, q) => new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('toBlob')), type, q));
 
-function compose(src, C, rot, date) {
+const HAND = '"Bradley Hand", "Noteworthy", "Marker Felt", "Segoe Print", cursive';
+const measureCtx = document.createElement('canvas').getContext('2d');
+// diminui a letra até a legenda caber na largura (no mínimo 50% do tamanho)
+function fitCaption(text, fs, maxW) {
+  let f = fs;
+  for (let i = 0; i < 20; i++) {
+    measureCtx.font = `${f}px ${HAND}`;
+    if (measureCtx.measureText(text).width <= maxW || f <= fs * 0.5) break;
+    f *= 0.94;
+  }
+  return f;
+}
+function compose(src, C, rot, date, opts = {}) {
   const sw = src.width, sh = src.height;
   const iw = rot ? sh : sw, ih = rot ? sw : sh;
   const short = Math.min(iw, ih), b = C.border;
@@ -407,7 +431,8 @@ function compose(src, C, rot, date) {
   c.width = Math.round(W * k); c.height = Math.round(H * k);
   const g = c.getContext('2d');
   g.scale(k, k);
-  g.fillStyle = b.color; g.fillRect(0, 0, W, H);
+  const fc = byId(FRAME_COLORS, opts.frame || 'branco');
+  g.fillStyle = fc.hex || b.color; g.fillRect(0, 0, W, H);
   g.save();
   g.translate(side + iw / 2, top + ih / 2);
   g.rotate(rot * Math.PI / 180);
@@ -423,6 +448,17 @@ function compose(src, C, rot, date) {
     g.fillStyle = 'rgba(255,155,70,.93)';
     g.fillText(txt, side + iw - fs * 1.2, top + ih - fs);
     g.shadowBlur = 0;
+  }
+  if (opts.caption && bottom >= short * 0.15) {
+    const fs = fitCaption(opts.caption, Math.min(bottom * 0.34, short * 0.075), iw * 0.94);
+    g.save();
+    g.translate(W / 2, top + ih + bottom * 0.52);
+    g.rotate(-0.02);
+    g.font = `${fs}px ${HAND}`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = fc.dark ? 'rgba(240,236,225,.92)' : 'rgba(30,34,52,.88)';
+    g.fillText(opts.caption, 0, 0);
+    g.restore();
   }
   return c;
 }
@@ -453,7 +489,7 @@ async function shoot() {
     if (!capRenderer) capRenderer = new FilmRenderer(document.createElement('canvas'));
     capRenderer.render(source.el, crop.uv, buildLook(F, Lz, C, S.comp), ow, oh, Math.random() * 50);
     const rot = motion.available ? motion.orientation : 0;
-    const out = compose(capRenderer.canvas, C, rot, new Date());
+    const out = compose(capRenderer.canvas, C, rot, new Date(), { frame: S.frame });
     capRenderer.canvas.width = 1; capRenderer.canvas.height = 1;
     const blob = await toBlob(out, 'image/jpeg', 0.92);
     const thumb = await makeThumb(out, 420);
@@ -487,6 +523,7 @@ function setThumb(blob, anim) {
 const urls = new Map();
 const urlFor = (key, blob) => { if (!urls.has(key)) urls.set(key, URL.createObjectURL(blob)); return urls.get(key); };
 let shots = [];
+let SEL = null; // fotos escolhidas para imprimir
 
 async function loadShots() {
   shots = (await store.allShots()).sort((a, b) => b.created - a.created);
@@ -499,7 +536,13 @@ async function openGallery() {
   $('#gallery').hidden = false;
 }
 function renderGallery() {
-  $('#galCount').textContent = shots.length ? `${shots.length} foto${shots.length > 1 ? 's' : ''}` : '';
+  $('#galTitle').textContent = SEL ? (SEL.size ? `${SEL.size} selecionada${SEL.size > 1 ? 's' : ''}` : 'Escolha as fotos') : 'Revelados';
+  $('#galPrint').textContent = SEL ? 'Cancelar' : 'Imprimir';
+  $('#galPrint').hidden = !shots.length;
+  $('#selBar').hidden = !SEL;
+  $('#selGo').disabled = !SEL || !SEL.size;
+  $('#selGo').textContent = SEL && SEL.size ? `Imprimir (${SEL.size})` : 'Imprimir';
+  $('#rolls').classList.toggle('selecting', !!SEL);
   if (!shots.length) {
     $('#rolls').innerHTML = `<p class="empty">Nenhuma foto revelada ainda.<br>Dispare na câmera ou revele uma foto sua.</p>
       <div class="empty-actions"><button class="ghost" data-act="cam">Tirar com a câmera do iPhone</button><button class="ghost" data-act="gal">Escolher da galeria</button></div>`;
@@ -513,8 +556,8 @@ function renderGallery() {
     const title = n === 0 ? 'Reveladas do iPhone' : `Rolo ${n}`;
     const unit = n === 0 ? 'foto' : 'pose';
     h += `<div class="roll"><div class="roll-head"><div><h3>${title}</h3><span>${list.length} ${unit}${list.length > 1 ? 's' : ''} · ${films}</span></div>
-      <button data-roll="${n}">Salvar ${n === 0 ? 'todas' : 'rolo'}</button></div><div class="roll-grid">`;
-    for (const s of list) h += `<button data-id="${s.id}"><img src="${urlFor('t' + s.id, s.thumb)}" alt=""><em>${String(s.frame).padStart(2, '0')}</em></button>`;
+      <button data-roll="${n}">${SEL ? 'Selecionar' : 'Salvar ' + (n === 0 ? 'todas' : 'rolo')}</button></div><div class="roll-grid">`;
+    for (const s of list) h += `<button data-id="${s.id}" class="${SEL && SEL.has(s.id) ? 'picked' : ''}"><img src="${urlFor('t' + s.id, s.thumb)}" alt=""><em>${String(s.frame).padStart(2, '0')}</em></button>`;
     h += '</div></div>';
   }
   $('#rolls').innerHTML = h;
@@ -523,11 +566,23 @@ $('#rolls').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.act) { $(b.dataset.act === 'cam' ? '#fileCam' : '#fileGal').click(); return; }
+  if (SEL) {
+    if (b.dataset.roll) {
+      const ids = shots.filter(s => s.roll === +b.dataset.roll).map(s => s.id);
+      const all = ids.every(id => SEL.has(id));
+      ids.forEach(id => all ? SEL.delete(id) : SEL.add(id));
+    } else if (b.dataset.id) { const id = +b.dataset.id; SEL.has(id) ? SEL.delete(id) : SEL.add(id); }
+    renderGallery();
+    return;
+  }
   if (b.dataset.roll) shareShots(shots.filter(s => s.roll === +b.dataset.roll).sort((a, c) => a.frame - c.frame));
   else if (b.dataset.id) openViewer(+b.dataset.id);
 });
 $('#thumbBtn').onclick = openGallery;
-$('#galBack').onclick = () => { $('#gallery').hidden = true; running = true; };
+$('#galBack').onclick = () => { SEL = null; $('#gallery').hidden = true; running = true; };
+$('#galPrint').onclick = () => { SEL = SEL ? null : new Set(); renderGallery(); };
+$('#selAll').onclick = () => { if (SEL.size === shots.length) SEL.clear(); else shots.forEach(s => SEL.add(s.id)); renderGallery(); };
+$('#selGo').onclick = () => { if (SEL && SEL.size) openPrint(shots.filter(s => SEL.has(s.id)).reverse()); };
 
 // ---------- foto ----------
 let vIdx = 0;
@@ -601,7 +656,7 @@ $('#vDel').onclick = async () => {
 
 // ---------- revelar fotos do iPhone / galeria ----------
 let edRenderer = null;
-const ED = { items: [], idx: 0, film: S.film, cam: S.camera, exp: 0, mix: 1, prev: null, busy: false };
+const ED = { items: [], idx: 0, film: S.film, cam: S.camera, exp: 0, mix: 1, frame: 'branco', caption: '', prev: null, busy: false };
 
 function loadImage(file) {
   return new Promise((res, rej) => {
@@ -624,11 +679,21 @@ async function rasterize(file, maxArea, maxSide) {
   return c;
 }
 
+// molduras instantâneas recortam a foto no formato delas (quadrada, mini, larga)
+function edCrop(w, h, C) {
+  if (!C.instant) return { uv: [0, 0, 1, 1], ar: w / h };
+  let a = C.aspect;
+  if (C.aspect !== 1 && (C.aspect > 1) !== (w > h) && C.id !== 'larga' && C.id !== 'mini') a = 1 / a;
+  let cw = w, ch = w / a;
+  if (ch > h) { ch = h; cw = h * a; }
+  return { uv: [(w - cw) / 2 / w, (h - ch) / 2 / h, cw / w, ch / h], ar: a, cw, ch };
+}
 function openEditor(files) {
   if (!files.length) return;
   ED.items = files.slice(0, 30).map(f => ({ file: f, date: new Date(f.lastModified || Date.now()) }));
   if (files.length > 30) toast('Máximo de 30 fotos por vez');
-  ED.idx = 0; ED.film = S.film; ED.cam = S.camera; ED.exp = 0; ED.mix = 1;
+  ED.idx = 0; ED.film = S.film; ED.cam = S.camera; ED.exp = 0; ED.mix = 1; ED.frame = S.frame; ED.caption = '';
+  $('#edCaption').value = '';
   $('#edExp').value = 0; $('#edMix').value = 1;
   running = false;
   if (!edRenderer) edRenderer = new FilmRenderer($('#edCanvas'));
@@ -639,6 +704,7 @@ function openEditor(files) {
 function buildEdStrips() {
   $('#edFilms').innerHTML = FILMS.map(f => `<button data-f="${f.id}" class="${f.id === ED.film ? 'on' : ''}">${filmIcon(f)}<span>${f.name}</span></button>`).join('');
   $('#edCams').innerHTML = CAMERAS.map(c => `<button data-c="${c.id}" class="${c.id === ED.cam ? 'on' : ''}">${cameraIcon(c)}<span>${c.name}</span></button>`).join('');
+  $('#edColors').innerHTML = colorDots(ED.frame, byId(CAMERAS, ED.cam));
   for (const sel of ['#edFilms', '#edCams']) {
     const strip = $(sel), on = strip.querySelector('.on');
     if (on) strip.scrollLeft = on.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2;
@@ -667,17 +733,29 @@ function drawEd(mixOverride) {
   const C = byId(CAMERAS, ED.cam), b = C.border;
   const st = $('#edStage').getBoundingClientRect();
   const boxW = st.width - 32, boxH = st.height - 30;
-  const A = ED.prev.width / ED.prev.height;
+  const crop = edCrop(ED.prev.width, ED.prev.height, C);
+  const A = crop.ar;
   const iw0 = A >= 1 ? A : 1, ih0 = A >= 1 ? 1 : 1 / A;
   const W0 = iw0 + 2 * b.side, H0 = ih0 + b.top + b.bottom;
   const k = Math.min(boxW / W0, boxH / H0);
   const fr = $('#edFrame');
   fr.style.width = W0 * k + 'px'; fr.style.height = H0 * k + 'px';
   fr.style.padding = `${b.top * k}px ${b.side * k}px ${b.bottom * k}px`;
-  fr.style.background = b.color;
+  const fc = byId(FRAME_COLORS, ED.frame);
+  fr.style.background = fc.hex || b.color;
+  const cap = $('#edCap');
+  const shortPx = Math.min(iw0, ih0) * k, botPx = b.bottom * k;
+  if (ED.caption.trim() && b.bottom >= 0.15) {
+    cap.textContent = ED.caption.trim();
+    cap.style.fontSize = fitCaption(ED.caption.trim(), Math.min(botPx * 0.34, shortPx * 0.075), iw0 * k * 0.94) + 'px';
+    cap.style.height = botPx + 'px';
+    cap.style.color = fc.dark ? 'rgba(240,236,225,.92)' : 'rgba(30,34,52,.88)';
+    cap.hidden = false;
+  } else cap.hidden = true;
+  $('#edCapHint').hidden = b.bottom >= 0.15;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const pw = Math.round(iw0 * k * dpr), ph = Math.round(ih0 * k * dpr);
-  edRenderer.render(ED.prev, [0, 0, 1, 1], edLook(mixOverride), pw, ph, 7);
+  edRenderer.render(ED.prev, crop.uv, edLook(mixOverride), pw, ph, 7);
   const dt = $('#edDate');
   if (C.date) {
     const d = ED.items[ED.idx].date, p = v => String(v).padStart(2, '0');
@@ -691,6 +769,8 @@ function drawEd(mixOverride) {
 }
 $('#edFilms').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ED.film = b.dataset.f; buildEdStrips(); drawEd(); });
 $('#edCams').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ED.cam = b.dataset.c; buildEdStrips(); drawEd(); });
+$('#edColors').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ED.frame = b.dataset.color; buildEdStrips(); drawEd(); });
+$('#edCaption').addEventListener('input', e => { ED.caption = e.target.value; drawEd(); });
 $('#edExp').addEventListener('input', e => {
   ED.exp = +e.target.value;
   $('#edExpV').textContent = Math.abs(ED.exp) < 0.05 ? '±0.0' : (ED.exp > 0 ? '+' : '−') + Math.abs(ED.exp).toFixed(1);
@@ -724,8 +804,10 @@ $('#edReveal').onclick = async () => {
       const it = ED.items[i];
       const full = await rasterize(it.file, 12e6, 4096);
       if (!capRenderer) capRenderer = new FilmRenderer(document.createElement('canvas'));
-      capRenderer.render(full, [0, 0, 1, 1], edLook(), full.width, full.height, Math.random() * 50);
-      const out = compose(capRenderer.canvas, C, 0, it.date);
+      const cr = edCrop(full.width, full.height, C);
+      const ow = Math.round(cr.cw || full.width), oh = Math.round(cr.ch || full.height);
+      capRenderer.render(full, cr.uv, edLook(), ow, oh, Math.random() * 50);
+      const out = compose(capRenderer.canvas, C, 0, it.date, { frame: ED.frame, caption: ED.caption.trim() });
       capRenderer.canvas.width = 1; capRenderer.canvas.height = 1;
       full.width = full.height = 0;
       const blob = await toBlob(out, 'image/jpeg', 0.92);
@@ -756,6 +838,234 @@ for (const id of ['#fileCam', '#fileGal']) {
 }
 $('#iphoneBtn').onclick = () => $('#fileCam').click();
 $('#importBtn').onclick = () => $('#fileGal').click();
+
+// ---------- impressão (PDF no tamanho real) ----------
+const PR = Object.assign({ paper: 'a4', orient: 'retrato', size: 'real', margin: 'normal', copies: 1, marks: true, cw: 10, ch: 15 },
+  JSON.parse(localStorage.getItem('grao.print') || '{}'));
+PR.items = []; PR.pdf = null;
+const MARGINS = [{ id: 'nenhuma', name: 'Sem margem', m: 0, g: 0 }, { id: 'fina', name: 'Fina', m: 3, g: 2 }, { id: 'normal', name: 'Normal', m: 8, g: 4 }];
+const savePR = () => { const { items, pdf, ...rest } = PR; localStorage.setItem('grao.print', JSON.stringify(rest)); };
+const thumbImgs = new Map();
+function thumbImg(sh) {
+  if (!thumbImgs.has(sh.id)) thumbImgs.set(sh.id, new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = urlFor('t' + sh.id, sh.thumb); }));
+  return thumbImgs.get(sh.id);
+}
+
+function paperMM() {
+  let w, h;
+  if (PR.paper === 'custom') { w = clamp(+PR.cw || 10, 3, 120) * 10; h = clamp(+PR.ch || 15, 3, 120) * 10; }
+  else { const p = byId(PAPERS, PR.paper); w = p.w; h = p.h; }
+  const portrait = PR.orient === 'retrato';
+  if ((w > h) === portrait && w !== h) [w, h] = [h, w];
+  return { PW: w, PH: h };
+}
+function boxFor(sh) {
+  let w, h;
+  if (PR.size === 'real') { const p = byId(CAMERAS, sh.camera).print || { w: 100, h: 150 }; w = p.w; h = p.h; }
+  else { const z = byId(PHOTO_SIZES, PR.size); w = z.w; h = z.h; }
+  const land = sh.w > sh.h;
+  if (w !== h && (w > h) !== land) [w, h] = [h, w];
+  return { bw: w, bh: h };
+}
+function layoutPrint() {
+  const { PW, PH } = paperMM();
+  const M = byId(MARGINS, PR.margin), m = M.m, gap = M.g;
+  const AW = PW - 2 * m, AH = PH - 2 * m;
+  const list = [];
+  for (const sh of PR.items) for (let c = 0; c < PR.copies; c++) list.push(sh);
+  const pages = [];
+  const usedH = pg => pg.rows.reduce((t, r) => t + r.h, 0) + gap * Math.max(0, pg.rows.length - 1);
+  const place = (pg, it) => {
+    const row = pg.rows[pg.rows.length - 1];
+    if (row && row.w + gap + it.bw <= AW + 0.01 && usedH(pg) - row.h + Math.max(row.h, it.bh) <= AH + 0.01) {
+      row.items.push(it); row.w += gap + it.bw; row.h = Math.max(row.h, it.bh); return true;
+    }
+    if (!pg.rows.length || usedH(pg) + gap + it.bh <= AH + 0.01) { pg.rows.push({ items: [it], w: it.bw, h: it.bh }); return true; }
+    return false;
+  };
+  for (const sh of list) {
+    let bw, bh;
+    if (PR.size === 'fill') { bw = AW; bh = AH; }
+    else ({ bw, bh } = boxFor(sh));
+    const k = Math.min(1, AW / bw, AH / bh);
+    const it = { sh, bw: bw * k, bh: bh * k };
+    if (!pages.some(pg => place(pg, it))) { const pg = { rows: [] }; pages.push(pg); place(pg, it); }
+  }
+  for (const pg of pages) {
+    let y = m + (AH - usedH(pg)) / 2;
+    pg.items = [];
+    for (const r of pg.rows) {
+      let x = m + (AW - r.w) / 2;
+      for (const it of r.items) {
+        // a foto entra inteira dentro da caixa (sem cortar a moldura)
+        const ar = it.sh.w / it.sh.h;
+        let w = it.bw, h = w / ar;
+        if (h > it.bh) { h = it.bh; w = h * ar; }
+        pg.items.push({ sh: it.sh, x: x + (it.bw - w) / 2, y: y + (r.h - it.bh) / 2 + (it.bh - h) / 2, w, h });
+        x += it.bw + gap;
+      }
+      y += r.h + gap;
+    }
+  }
+  return { PW, PH, pages, gap, m };
+}
+function drawPage(g, L, pg, ppm, getImg, imgs) {
+  g.fillStyle = '#fff'; g.fillRect(0, 0, L.PW * ppm, L.PH * ppm);
+  if (PR.marks && (L.m > 0 || L.gap > 0)) {
+    g.strokeStyle = '#9a9a9a'; g.lineWidth = Math.max(1, 0.15 * ppm);
+    const off = 1 * ppm, len = 3 * ppm;
+    g.beginPath();
+    for (const it of pg.items) {
+      const x0 = it.x * ppm, y0 = it.y * ppm, x1 = (it.x + it.w) * ppm, y1 = (it.y + it.h) * ppm;
+      for (const [cx, cy, sx, sy] of [[x0, y0, -1, -1], [x1, y0, 1, -1], [x0, y1, -1, 1], [x1, y1, 1, 1]]) {
+        g.moveTo(cx + sx * off, cy); g.lineTo(cx + sx * (off + len), cy);
+        g.moveTo(cx, cy + sy * off); g.lineTo(cx, cy + sy * (off + len));
+      }
+    }
+    g.stroke();
+  }
+  pg.items.forEach((it, i) => {
+    const im = imgs[i];
+    if (im) g.drawImage(im, it.x * ppm, it.y * ppm, it.w * ppm, it.h * ppm);
+    else { g.fillStyle = '#ddd'; g.fillRect(it.x * ppm, it.y * ppm, it.w * ppm, it.h * ppm); }
+  });
+}
+
+function chips(el, list, cur, label = x => x.name, sub = () => '') {
+  el.innerHTML = list.map(x => `<button data-v="${x.id}" class="${x.id === cur ? 'on' : ''}"><span>${label(x)}</span>${sub(x) ? `<small>${sub(x)}</small>` : ''}</button>`).join('');
+}
+function sizeFits(z) {
+  if (!z.w) return true;
+  const { PW, PH } = paperMM(), m = byId(MARGINS, PR.margin).m;
+  const a = PW - 2 * m + 0.01, b = PH - 2 * m + 0.01;
+  return (z.w <= a && z.h <= b) || (z.h <= a && z.w <= b);
+}
+function renderPrintPanel() {
+  chips($('#prPaper'), PAPERS, PR.paper, x => x.name, x => x.w ? '' : 'cm');
+  $('#prCustom').hidden = PR.paper !== 'custom';
+  chips($('#prOrient'), [{ id: 'retrato', name: 'Em pé' }, { id: 'paisagem', name: 'Deitada' }], PR.orient);
+  const sizes = PHOTO_SIZES.filter(sizeFits);
+  if (!sizes.find(z => z.id === PR.size)) PR.size = 'real';
+  chips($('#prSize'), sizes, PR.size, x => x.name, x => x.id === 'real' ? 'da moldura' : '');
+  chips($('#prMargin'), MARGINS, PR.margin);
+  $('#prCopies').textContent = PR.copies;
+  $('#prMarks').checked = PR.marks;
+  PR.pdf = null;
+  $('#prMake').textContent = 'Gerar PDF';
+  savePR();
+  renderPrintPreview();
+}
+let prevToken = 0;
+async function renderPrintPreview() {
+  const token = ++prevToken;
+  const L = layoutPrint();
+  const box = $('#prPreview');
+  const H = Math.max(120, box.clientHeight - 24);
+  const ppm = Math.min(H / L.PH, (box.clientWidth - 60) / L.PW);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const canvases = [];
+  for (const pg of L.pages) {
+    const imgs = await Promise.all(pg.items.map(it => thumbImg(it.sh)));
+    if (token !== prevToken) return;
+    const c = document.createElement('canvas');
+    c.width = Math.round(L.PW * ppm * dpr); c.height = Math.round(L.PH * ppm * dpr);
+    c.style.width = L.PW * ppm + 'px'; c.style.height = L.PH * ppm + 'px';
+    drawPage(c.getContext('2d'), L, pg, ppm * dpr, null, imgs);
+    canvases.push(c);
+  }
+  box.innerHTML = '';
+  canvases.forEach(c => box.appendChild(c));
+  const per = L.pages.length ? Math.max(...L.pages.map(p => p.items.length)) : 0;
+  const fmt = v => (v / 10).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+  const total = PR.items.length * PR.copies;
+  $('#prSummary').textContent = `Folha ${fmt(L.PW)} × ${fmt(L.PH)} cm · até ${per} foto${per > 1 ? 's' : ''} por folha · ${L.pages.length} folha${L.pages.length > 1 ? 's' : ''} · ${total} cópia${total > 1 ? 's' : ''}`;
+}
+
+function openPrint(items) {
+  PR.items = items; PR.pdf = null;
+  $('#print').hidden = false;
+  renderPrintPanel();
+}
+$('#prBack').onclick = () => { $('#print').hidden = true; };
+const prPick = (sel, key) => $(sel).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; PR[key] = b.dataset.v; renderPrintPanel(); });
+prPick('#prPaper', 'paper'); prPick('#prOrient', 'orient'); prPick('#prSize', 'size'); prPick('#prMargin', 'margin');
+$('#prCw').value = PR.cw; $('#prCh').value = PR.ch;
+for (const id of ['#prCw', '#prCh']) $(id).addEventListener('change', () => { PR.cw = +$('#prCw').value; PR.ch = +$('#prCh').value; renderPrintPanel(); });
+$('#prMinus').onclick = () => { PR.copies = Math.max(1, PR.copies - 1); renderPrintPanel(); };
+$('#prPlus').onclick = () => { PR.copies = Math.min(50, PR.copies + 1); renderPrintPanel(); };
+$('#prMarks').onchange = e => { PR.marks = e.target.checked; renderPrintPanel(); };
+
+// PDF mínimo: uma imagem JPEG por página, no tamanho exato do papel
+function buildPdf(pages) {
+  const enc = new TextEncoder(), parts = [], offs = [];
+  let len = 0;
+  const push = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+  const obj = (n, body) => { offs[n] = len; push(`${n} 0 obj\n`); body(); push('\nendobj\n'); };
+  push('%PDF-1.4\n'); push(new Uint8Array([37, 226, 227, 207, 211, 10]));
+  const n = pages.length;
+  obj(1, () => push('<< /Type /Catalog /Pages 2 0 R >>'));
+  obj(2, () => push(`<< /Type /Pages /Count ${n} /Kids [${pages.map((_, i) => `${3 + 3 * i} 0 R`).join(' ')}] >>`));
+  pages.forEach((p, i) => {
+    const pn = 3 + 3 * i, W = p.wPt.toFixed(2), H = p.hPt.toFixed(2);
+    obj(pn, () => push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im0 ${pn + 2} 0 R >> >> /Contents ${pn + 1} 0 R >>`));
+    const cs = `q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;
+    obj(pn + 1, () => { push(`<< /Length ${cs.length} >>\nstream\n`); push(cs); push('\nendstream'); });
+    obj(pn + 2, () => {
+      push(`<< /Type /XObject /Subtype /Image /Width ${p.wPx} /Height ${p.hPx} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpeg.length} >>\nstream\n`);
+      push(p.jpeg); push('\nendstream');
+    });
+  });
+  const total = 3 + 3 * n, xref = len;
+  let x = `xref\n0 ${total}\n0000000000 65535 f \n`;
+  for (let i = 1; i < total; i++) x += String(offs[i]).padStart(10, '0') + ' 00000 n \n';
+  push(x);
+  push(`trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts, { type: 'application/pdf' });
+}
+
+$('#prMake').onclick = async () => {
+  const btn = $('#prMake');
+  if (PR.pdf) { // segundo toque: compartilhar / imprimir (precisa ser direto no toque)
+    const f = PR.pdf;
+    if (navigator.canShare && navigator.canShare({ files: [f] })) {
+      try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== 'AbortError') toast('Não deu para abrir o compartilhamento'); }
+    } else {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    }
+    return;
+  }
+  if (!PR.items.length) return;
+  btn.disabled = true;
+  try {
+    const L = layoutPrint();
+    const inch2 = (L.PW * L.PH) / 645.16;
+    const dpi = Math.min(300, Math.floor(Math.sqrt(14e6 / inch2)));
+    const ppm = dpi / 25.4;
+    const out = [];
+    for (let i = 0; i < L.pages.length; i++) {
+      btn.textContent = `Montando folha ${i + 1}/${L.pages.length}…`;
+      const pg = L.pages[i];
+      const imgs = [];
+      for (const it of pg.items) { try { const { im, url } = await loadImage(it.sh.blob); imgs.push(im); setTimeout(() => URL.revokeObjectURL(url), 1000); } catch { imgs.push(null); } }
+      const c = document.createElement('canvas');
+      c.width = Math.round(L.PW * ppm); c.height = Math.round(L.PH * ppm);
+      drawPage(c.getContext('2d'), L, pg, ppm, null, imgs);
+      const jpeg = new Uint8Array(await (await toBlob(c, 'image/jpeg', 0.93)).arrayBuffer());
+      out.push({ jpeg, wPx: c.width, hPx: c.height, wPt: L.PW * 72 / 25.4, hPt: L.PH * 72 / 25.4 });
+      c.width = c.height = 0;
+    }
+    const name = PR.paper === 'custom' ? `${PR.cw}x${PR.ch}cm` : byId(PAPERS, PR.paper).name.replace('×', 'x');
+    PR.pdf = new File([buildPdf(out)], `grao_impressao_${name}.pdf`, { type: 'application/pdf' });
+    btn.textContent = 'Compartilhar / Imprimir PDF';
+    toast(`PDF pronto (${dpi} dpi)`);
+  } catch (e) {
+    console.error(e);
+    toast('Não deu para montar o PDF');
+    btn.textContent = 'Gerar PDF';
+  }
+  btn.disabled = false;
+};
 
 // ---------- início ----------
 async function start(fromGesture) {

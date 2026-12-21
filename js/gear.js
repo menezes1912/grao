@@ -10,25 +10,37 @@ export const CAMERAS = [
     id: 'slr', name: 'Pro SLR', aspect: 2 / 3,
     desc: 'Reflex 35mm clássica. Formato 3:2 e borda branca fina de revelação. A câmera para tudo.',
     border: { side: 0.035, top: 0.035, bottom: 0.035, color: '#f7f5f0' },
-    mods: {},
+    mods: {}, print: { w: 100, h: 150 },
   },
   {
     id: 'compacta', name: 'Compacta', aspect: 2 / 3,
     desc: 'Point-and-shoot dos anos 90. Data laranja impressa no canto, cantos mais escuros e um toque menos nítido.',
     border: { side: 0.03, top: 0.03, bottom: 0.03, color: '#f7f5f0' },
-    mods: { vig: 0.15, soft: 0.35, contrast: 0.05 }, date: true,
+    mods: { vig: 0.15, soft: 0.35, contrast: 0.05 }, date: true, print: { w: 100, h: 150 },
   },
   {
     id: 'medio', name: 'Médio Formato', aspect: 1,
     desc: 'Negativo 6×6 quadrado com borda larga. Composição centrada, ritmo lento, muito detalhe.',
     border: { side: 0.06, top: 0.06, bottom: 0.06, color: '#f4f2ec' },
-    mods: { contrast: -0.05 },
+    mods: { contrast: -0.05 }, print: { w: 90, h: 90 },
   },
   {
-    id: 'instantanea', name: 'Instantânea', aspect: 0.84,
-    desc: 'Foto instantânea com a moldura grossa embaixo. Cores mais lavadas e contraste suave.',
-    border: { side: 0.055, top: 0.055, bottom: 0.24, color: '#f3f0e8' },
-    mods: { fade: 0.05, contrast: -0.1, sat: -0.06, vig: 0.08 },
+    id: 'instantanea', name: 'Instantânea', aspect: 1, instant: true,
+    desc: 'Foto instantânea clássica: imagem quadrada e a borda grossa embaixo, no tamanho real 8,8 × 10,7 cm. Cabe legenda escrita à mão.',
+    border: { side: 0.057, top: 0.0886, bottom: 0.266, color: '#f6f4ef' },
+    mods: { fade: 0.05, contrast: -0.1, sat: -0.06, vig: 0.08, soft: 0.2 }, print: { w: 88, h: 107 },
+  },
+  {
+    id: 'mini', name: 'Instantânea Mini', aspect: 0.742, instant: true, body: '#bfe0e6',
+    desc: 'Formato mini, vertical e estreito, tamanho de carteira: 5,4 × 8,6 cm. Ótimo para pessoas e para colar em mural.',
+    border: { side: 0.087, top: 0.141, bottom: 0.38, color: '#f6f4ef' },
+    mods: { fade: 0.04, contrast: -0.08, sat: -0.04, vig: 0.1, soft: 0.25 }, print: { w: 54, h: 86 },
+  },
+  {
+    id: 'larga', name: 'Instantânea Larga', aspect: 1.597, instant: true, body: '#3a3a3c',
+    desc: 'Formato largo, deitado, para paisagem e grupo: 10,8 × 8,6 cm.',
+    border: { side: 0.0726, top: 0.113, bottom: 0.274, color: '#f6f4ef' },
+    mods: { fade: 0.04, contrast: -0.08, sat: -0.04, vig: 0.08, soft: 0.2 }, print: { w: 108, h: 86 },
   },
 ];
 
@@ -74,9 +86,10 @@ function cameraSVG(cam) {
     <rect x="18" y="18" width="84" height="62" rx="7" fill="url(#${b})"/>
     <rect x="12" y="30" width="8" height="20" rx="2" fill="#bbb"/>
     <circle cx="60" cy="51" r="25" fill="#0d0d0e" stroke="#bfbfbf" stroke-width="2"/>${glass(60, 51, 17)}</svg>`;
+  const body = cam.body || '#ece8dd';
   return `<svg viewBox="0 0 120 84">${defs}
-    <rect x="8" y="10" width="104" height="66" rx="12" fill="#ece8dd"/>
-    <rect x="8" y="58" width="104" height="18" rx="0" fill="#d9d4c7"/>
+    <rect x="8" y="10" width="104" height="66" rx="12" fill="${body}"/>
+    <rect x="8" y="58" width="104" height="18" rx="0" fill="#000" opacity=".12"/>
     <rect x="8" y="30" width="104" height="6" fill="#e8892b"/>
     <rect x="22" y="64" width="76" height="4" rx="2" fill="#3a3a3a"/>
     <rect x="86" y="16" width="16" height="10" rx="2" fill="#20232b"/>
@@ -130,3 +143,43 @@ export function phoneIcon() {
     <rect x="46" y="10" width="28" height="64" rx="4" fill="#1b2232"/><rect x="54" y="6" width="12" height="3" rx="1.5" fill="#000"/>
     <circle cx="60" cy="42" r="8" fill="none" stroke="#e8892b" stroke-width="2"/></svg>`;
 }
+
+// Cores de moldura (null = a cor padrão da câmera)
+export const FRAME_COLORS = [
+  { id: 'branco', name: 'Branco', hex: null },
+  { id: 'creme', name: 'Creme', hex: '#efe5cf' },
+  { id: 'preto', name: 'Preto', hex: '#161616', dark: true },
+  { id: 'rosa', name: 'Rosa', hex: '#f2c9d1' },
+  { id: 'azul', name: 'Azul', hex: '#c3d6ea' },
+  { id: 'verde', name: 'Verde', hex: '#cfe2c8' },
+  { id: 'amarelo', name: 'Amarelo', hex: '#f4e2a2' },
+];
+
+// Papéis e tamanhos de foto, em milímetros (retrato)
+export const PAPERS = [
+  { id: '10x15', name: '10×15', w: 100, h: 150 },
+  { id: '13x18', name: '13×18', w: 130, h: 180 },
+  { id: '15x21', name: '15×21', w: 150, h: 210 },
+  { id: '20x25', name: '20×25', w: 200, h: 250 },
+  { id: '20x30', name: '20×30', w: 200, h: 300 },
+  { id: '30x40', name: '30×40', w: 300, h: 400 },
+  { id: 'a6', name: 'A6', w: 105, h: 148 },
+  { id: 'a5', name: 'A5', w: 148, h: 210 },
+  { id: 'a4', name: 'A4', w: 210, h: 297 },
+  { id: 'a3', name: 'A3', w: 297, h: 420 },
+  { id: 'carta', name: 'Carta', w: 215.9, h: 279.4 },
+  { id: 'custom', name: 'Personalizado' },
+];
+export const PHOTO_SIZES = [
+  { id: 'real', name: 'Tamanho real' },
+  { id: '3x4', name: '3×4', w: 30, h: 40 },
+  { id: '5x7', name: '5×7', w: 50, h: 70 },
+  { id: '7x10', name: '7×10', w: 70, h: 100 },
+  { id: '9x13', name: '9×13', w: 90, h: 130 },
+  { id: '10x15', name: '10×15', w: 100, h: 150 },
+  { id: '13x18', name: '13×18', w: 130, h: 180 },
+  { id: '15x21', name: '15×21', w: 150, h: 210 },
+  { id: '20x25', name: '20×25', w: 200, h: 250 },
+  { id: '20x30', name: '20×30', w: 200, h: 300 },
+  { id: 'fill', name: 'Ocupar a folha' },
+];

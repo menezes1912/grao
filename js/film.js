@@ -42,6 +42,22 @@ export const FILMS = [
       hal: 0.0, halColor: [1, 1, 1], vig: 0.55 },
   },
   {
+    id: 'instante', name: 'Instante 640', iso: 640,
+    desc: 'Cor de foto instantânea recém-revelada: tons lavados, sombras verde-azuladas, altas luzes quentes e suaves.',
+    can: { body: '#f4f1e8', band: '#2b2b2b', text: '#2b2b2b' },
+    look: { exposure: 0.15, wb: [1.04, 1.0, 0.95], contrast: 0.2, fade: 0.08, roll: 1.4, sat: 0.85, green: 0.05,
+      shadow: [-0.01, 0.03, 0.035], high: [0.05, 0.03, -0.01], bw: 0, grain: 0.05, grainSize: 1.2,
+      hal: 0.15, halColor: [1.0, 0.5, 0.25], vig: 0.35 },
+  },
+  {
+    id: 'gaveta', name: 'Gaveta 600', iso: 600,
+    desc: 'Foto instantânea esquecida na gaveta por anos: desbotada, amarelada, contraste baixo. Memória antiga.',
+    can: { body: '#e9d9a8', band: '#7a5a2e', text: '#7a5a2e' },
+    look: { exposure: 0.3, wb: [1.08, 1.02, 0.82], contrast: 0.05, fade: 0.14, roll: 1.6, sat: 0.6, green: 0.15,
+      shadow: [0.02, 0.03, 0.0], high: [0.06, 0.04, -0.03], bw: 0, grain: 0.07, grainSize: 1.4,
+      hal: 0.1, halColor: [1.0, 0.5, 0.25], vig: 0.45 },
+  },
+  {
     id: 'prata', name: 'Prata 400', iso: 400,
     desc: 'Preto e branco clássico. Grão aparente, pretos densos, contraste de rua. Para luz dura e sombras marcadas.',
     can: { body: '#d9d9d9', band: '#111111', text: '#111111' },

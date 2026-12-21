@@ -96,6 +96,7 @@
       <button id="sheetUse" class="use">Usar este</button>
       <button id="sheetNext" aria-label="Próximo">▶</button>
     </div>
+    <div class="sheet-colors" id="sheetColors" hidden></div>
     <div class="sheet-strip" id="sheetStrip"></div>
     <div class="sheet-foot" id="sheetFoot"></div>
   </div>
@@ -105,10 +106,14 @@
 <section id="gallery" class="screen" hidden>
   <header class="g-head">
     <button id="galBack" class="link">‹ Câmera</button>
-    <h2>Revelados</h2>
-    <span id="galCount"></span>
+    <h2 id="galTitle">Revelados</h2>
+    <button id="galPrint" class="link right">Imprimir</button>
   </header>
   <div id="rolls" class="rolls"></div>
+  <div class="sel-bar" id="selBar" hidden>
+    <button id="selAll" class="ghost">Selecionar tudo</button>
+    <button id="selGo" class="big-btn">Imprimir</button>
+  </div>
 </section>
 
 <!-- Foto -->
@@ -129,7 +134,7 @@
 <section id="editor" class="screen" hidden>
   <header class="v-head"><button id="edCancel" class="link">Cancelar</button><span id="edTitle" class="ed-title">Revelar</span><span class="link-spacer"></span></header>
   <div class="ed-stage" id="edStage">
-    <div class="ed-frame" id="edFrame"><canvas id="edCanvas"></canvas><span class="ed-date" id="edDate"></span></div>
+    <div class="ed-frame" id="edFrame"><canvas id="edCanvas"></canvas><span class="ed-date" id="edDate"></span><span class="ed-cap" id="edCap" hidden></span></div>
     <div class="ed-tip">Segure a foto para ver o original</div>
   </div>
   <div class="ed-panel">
@@ -137,6 +142,9 @@
     <div class="ed-strip" id="edFilms"></div>
     <div class="ed-label">MOLDURA</div>
     <div class="ed-strip cams" id="edCams"></div>
+    <div class="ed-label">COR DA MOLDURA</div>
+    <div class="ed-colors" id="edColors"></div>
+    <div class="ed-capline"><input id="edCaption" maxlength="40" placeholder="Legenda escrita à mão (opcional)" autocomplete="off"><small id="edCapHint">só nas instantâneas</small></div>
     <label class="ed-slider"><span>Exposição</span><input type="range" id="edExp" min="-2" max="2" step="0.1" value="0"><b id="edExpV">±0.0</b></label>
     <label class="ed-slider"><span>Intensidade</span><input type="range" id="edMix" min="0" max="1" step="0.05" value="1"><b id="edMixV">100%</b></label>
   </div>
@@ -145,6 +153,34 @@
     <button id="edReveal" class="big-btn">Revelar</button>
     <button id="edNext" class="ghost" aria-label="Próxima foto">▶</button>
   </div>
+</section>
+
+<!-- Impressão -->
+<section id="print" class="screen" hidden>
+  <header class="v-head"><button id="prBack" class="link">‹ Voltar</button><span class="ed-title">Impressão</span><span class="link-spacer"></span></header>
+  <div class="pr-preview" id="prPreview"></div>
+  <div class="pr-summary" id="prSummary"></div>
+  <div class="pr-panel">
+    <div class="ed-label">PAPEL</div>
+    <div class="ed-strip chips" id="prPaper"></div>
+    <div class="pr-custom" id="prCustom" hidden>
+      <input type="number" id="prCw" min="3" max="120" step="0.1" inputmode="decimal"> <span>×</span>
+      <input type="number" id="prCh" min="3" max="120" step="0.1" inputmode="decimal"> <span>cm</span>
+    </div>
+    <div class="ed-label">ORIENTAÇÃO DA FOLHA</div>
+    <div class="ed-strip chips" id="prOrient"></div>
+    <div class="ed-label">TAMANHO DE CADA FOTO</div>
+    <div class="ed-strip chips" id="prSize"></div>
+    <div class="ed-label">MARGEM</div>
+    <div class="ed-strip chips" id="prMargin"></div>
+    <div class="pr-row">
+      <span>Cópias de cada</span>
+      <div class="stepper"><button id="prMinus">−</button><b id="prCopies">1</b><button id="prPlus">+</button></div>
+      <label class="pr-check"><input type="checkbox" id="prMarks" checked> Marcas de corte</label>
+    </div>
+    <p class="pr-tip">Ao imprimir, deixe a escala em <b>100%</b> (tamanho real) e desmarque “ajustar à página”.</p>
+  </div>
+  <div class="ed-actions"><button id="prMake" class="big-btn">Gerar PDF</button></div>
 </section>
 
 <div class="toast" id="toast"></div>
