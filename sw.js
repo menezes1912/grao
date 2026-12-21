@@ -1,4 +1,4 @@
-const CACHE = 'grao-v8';
+const CACHE = 'grao-v9';
 const FILES = ['./', './index.html', './css/app.css', './js/app.js', './js/film.js', './js/gear.js',
   './js/assist.js', './js/store.js', './manifest.webmanifest', './icons/apple-touch-icon.png',
   './icons/icon-192.png', './icons/icon-512.png'];
