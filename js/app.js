@@ -44,6 +44,9 @@ async function startCamera() {
     source = { el: v, w: () => v.videoWidth, h: () => v.videoHeight, ready: () => v.readyState >= 2 && v.videoWidth > 0, kind: 'camera' };
     $('#demoBadge').hidden = true;
     applyFocal();
+    // mostra uma vez a resolução que o iPhone está entregando de verdade
+    for (let i = 0; i < 30 && !v.videoWidth; i++) await new Promise(r => setTimeout(r, 100));
+    if (v.videoWidth && !sessionStorage.getItem('grao.res')) { sessionStorage.setItem('grao.res', '1'); toast(`Câmera: ${v.videoWidth}×${v.videoHeight}`); }
   } catch (e) {
     console.warn('Câmera indisponível, usando demonstração:', e);
     const c = makeDemoScene();
@@ -247,7 +250,9 @@ function setHint(text, cls) {
   el.className = 'hint' + (cls ? ' ' + cls : '');
 }
 
+let lastA = null;
 function updateAssist(a) {
+  lastA = a;
   $('#meterNeedle').style.left = meterX(a.ev + S.comp) + '%';
   const on = S.assist;
   const lv = $('#level');
@@ -478,6 +483,67 @@ async function makeThumb(c, max) {
   return b;
 }
 
+// ---------- modo noite: junta vários quadros alinhados para tirar o chiado ----------
+const nextVideoFrame = v => new Promise(res => {
+  if (v.requestVideoFrameCallback) { let done = false; v.requestVideoFrameCallback(() => { done = true; res(); }); setTimeout(() => { if (!done) res(); }, 80); }
+  else setTimeout(res, 34);
+});
+async function stackFrames(crop, n, onStep) {
+  const v = source.el;
+  const k = Math.min(1, Math.sqrt(6e6 / (crop.w * crop.h)));
+  const w = Math.round(crop.w * k), h = Math.round(crop.h * k);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  const acc = new Uint16Array(w * h * 3);
+  const S8 = 8, sw = Math.floor(w / S8), sh = Math.floor(h / S8);
+  const small = d => { // luma reduzida (1/8) para achar o deslocamento da mão
+    const L = new Float32Array(sw * sh);
+    for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+      const i = ((y * S8 + 4) * w + x * S8 + 4) * 4;
+      L[y * sw + x] = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
+    }
+    return L;
+  };
+  let ref = null, used = 0;
+  for (let f = 0; f < n; f++) {
+    await nextVideoFrame(v);
+    g.drawImage(v, crop.x, crop.y, crop.w, crop.h, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h).data;
+    const L = small(d);
+    let dx = 0, dy = 0;
+    if (!ref) ref = L;
+    else {
+      const R = 5, M = R + 1;
+      let best = Infinity, base = 0;
+      for (let oy = -R; oy <= R; oy++) for (let ox = -R; ox <= R; ox++) {
+        let sad = 0, cnt = 0;
+        for (let y = M; y < sh - M; y += 2) for (let x = M; x < sw - M; x += 2) {
+          sad += Math.abs(ref[y * sw + x] - L[(y + oy) * sw + x + ox]); cnt++;
+        }
+        sad /= cnt;
+        if (ox === 0 && oy === 0) base = sad;
+        if (sad < best) { best = sad; dx = ox; dy = oy; }
+      }
+      if (best > 14) { onStep && onStep(f + 1, n); continue; } // mexeu demais (ou alguém passou): descarta o quadro
+      dx *= S8; dy *= S8;
+    }
+    for (let y = 0; y < h; y++) {
+      const sy = Math.min(h - 1, Math.max(0, y + dy));
+      for (let x = 0; x < w; x++) {
+        const sx = Math.min(w - 1, Math.max(0, x + dx));
+        const i = (sy * w + sx) * 4, q = (y * w + x) * 3;
+        acc[q] += d[i]; acc[q + 1] += d[i + 1]; acc[q + 2] += d[i + 2];
+      }
+    }
+    used++;
+    onStep && onStep(f + 1, n);
+  }
+  const out = g.createImageData(w, h), o = out.data;
+  for (let p = 0, q = 0; p < o.length; p += 4, q += 3) { o[p] = acc[q] / used; o[p + 1] = acc[q + 1] / used; o[p + 2] = acc[q + 2] / used; o[p + 3] = 255; }
+  g.putImageData(out, 0, 0);
+  return { canvas: c, used };
+}
+
 let busy = false;
 async function shoot() {
   if (busy || !source || !source.ready()) return;
@@ -492,7 +558,21 @@ async function shoot() {
     const k = Math.min(1, 4032 / Math.max(ow, oh));
     ow = Math.round(ow * k); oh = Math.round(oh * k);
     if (!capRenderer) capRenderer = new FilmRenderer(document.createElement('canvas'));
-    capRenderer.render(source.el, crop.uv, buildLook(F, Lz, C, S.comp), ow, oh, Math.random() * 50);
+    const look = buildLook(F, Lz, C, S.comp);
+    look.soft -= 0.45; // nitidez extra na foto final
+    // pouca luz: junta vários quadros (modo noite automático)
+    const dark = lastA && (lastA.dark || lastA.ev < -1.2);
+    const dim = lastA && lastA.ev < -0.5;
+    const forceNight = new URLSearchParams(location.search).has('noite');
+    const nFrames = forceNight ? 8 : source.kind === 'camera' ? (dark ? 8 : dim ? 4 : 1) : 1;
+    let srcEl = source.el, uv = crop.uv, stacked = null;
+    if (nFrames > 1) {
+      $('#hint').textContent = 'Modo noite: segure firme…'; $('#hint').className = 'hint gold';
+      stacked = await stackFrames(crop, nFrames);
+      srcEl = stacked.canvas; uv = [0, 0, 1, 1];
+    }
+    capRenderer.render(srcEl, uv, look, ow, oh, Math.random() * 50);
+    if (stacked) { stacked.canvas.width = stacked.canvas.height = 0; hintCur = ''; }
     const rot = motion.available ? motion.orientation : 0;
     const out = compose(capRenderer.canvas, C, rot, new Date(), { frame: S.frame });
     capRenderer.canvas.width = 1; capRenderer.canvas.height = 1;
@@ -687,7 +767,7 @@ async function setMode(m) {
   mode = m;
   document.querySelectorAll('#mode button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
   $('#shutter').classList.toggle('video', m === 'video');
-  if (m !== 'video') return;
+  if (m !== 'video') { stopMic(); return; }
   if (!window.MediaRecorder || !recCanvas.captureStream) { toast('Este aparelho não grava vídeo pelo navegador'); return; }
   if (!micStream && navigator.mediaDevices?.getUserMedia) {
     try { micStream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
@@ -718,10 +798,22 @@ function grabRecThumb() {
   toBlob(t, 'image/jpeg', 0.8).then(b => { r.thumb = b; t.width = t.height = 0; }).catch(() => {});
 }
 
-function toggleRec() { if (rec) stopRec(); else startRec(); }
+function toggleRec() { if (rec) stopRec(); else if (!recStarting) startRec(); }
+let recStarting = false;
+const micLive = () => micStream && micStream.getAudioTracks().some(t => t.readyState === 'live');
+function stopMic() { if (micStream) micStream.getTracks().forEach(t => t.stop()); micStream = null; }
 
-function startRec() {
+async function startRec() {
   if (!source || !source.ready()) return;
+  if (!micLive() && navigator.mediaDevices?.getUserMedia) {
+    recStarting = true;
+    try { micStream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { micStream = null; }
+    recStarting = false;
+    if (source.kind === 'camera') {
+      if (track && track.readyState === 'ended') await startCamera();
+      else $('#video').play().catch(() => {});
+    }
+  }
   if (!window.MediaRecorder || !recCanvas.captureStream) { toast('Este aparelho não grava vídeo pelo navegador'); return; }
   const C = cam();
   const rot = motion.available ? motion.orientation : 0;
@@ -741,12 +833,13 @@ function startRec() {
   try {
     mr = new MediaRecorder(new MediaStream(tracks), mime ? { mimeType: mime, videoBitsPerSecond: 12e6 } : { videoBitsPerSecond: 12e6 });
   } catch (e) { console.error(e); toast('Não deu para começar a gravar'); return; }
-  rec = { mr, chunks: [], start: performance.now(), rot, w, h, mime: mr.mimeType || mime || 'video/mp4', thumb: null, needThumb: true,
+  const r = { mr, chunks: [], start: performance.now(), rot, w, h, mime: mr.mimeType || mime || 'video/mp4', thumb: null, needThumb: true,
     camera: C.id, lens: lens().id, focal: S.focal, film: film().id };
-  const r = rec;
   mr.ondataavailable = e => { if (e.data && e.data.size) r.chunks.push(e.data); };
   mr.onstop = () => finishRec(r);
-  mr.start(1000);
+  try { mr.start(1000); } catch (e) { console.error(e); toast('Não deu para começar a gravar'); return; }
+  rec = r;
+  if (!micLive()) toast('Gravando sem som (microfone indisponível)');
   $('#shutter').classList.add('recording');
   $('#rec').hidden = false; $('#recTime').textContent = '00:00';
   document.querySelectorAll('#mode button, .sel, #thumbBtn, #iphoneBtn, #importBtn').forEach(b => { b.disabled = true; });
@@ -915,8 +1008,16 @@ function closeEditor() {
   if (ED.prev) { ED.prev.width = 0; ED.prev = null; }
   ED.items = [];
   if ($('#gallery').hidden && $('#viewer').hidden) running = true;
+  reviveCamera();
 }
-$('#edCancel').onclick = closeEditor;
+// depois de usar a câmera do iPhone ou o seletor de fotos, a câmera do app pode ficar parada
+function reviveCamera() {
+  if (!source || source.kind !== 'camera' || !track) return;
+  if (track.readyState === 'ended') startCamera();
+  else $('#video').play().catch(() => {});
+}
+window.addEventListener('focus', reviveCamera);
+$('#edCancel').onclick = () => { if (!ED.busy) closeEditor(); };
 window.addEventListener('resize', () => { if (!$('#editor').hidden) drawEd(); });
 
 $('#edReveal').onclick = async () => {
@@ -924,19 +1025,21 @@ $('#edReveal').onclick = async () => {
   ED.busy = true;
   const btn = $('#edReveal'), n = ED.items.length, C = byId(CAMERAS, ED.cam), F = byId(FILMS, ED.film);
   let lastId = null, ok = 0;
+  const look = edLook(), frame = ED.frame, caption = ED.caption.trim(), items = ED.items.slice();
+  $('#editor').classList.add('busy');
   const existing = (await store.allShots()).filter(s => s.roll === 0).length;
   for (let i = 0; i < n; i++) {
     btn.disabled = true;
     btn.textContent = n > 1 ? `Revelando ${i + 1}/${n}…` : 'Revelando…';
     await new Promise(r => setTimeout(r, 30));
     try {
-      const it = ED.items[i];
+      const it = items[i];
       const full = await rasterize(it.file, 12e6, 4096);
       if (!capRenderer) capRenderer = new FilmRenderer(document.createElement('canvas'));
       const cr = edCrop(full.width, full.height, C);
       const ow = Math.round(cr.cw || full.width), oh = Math.round(cr.ch || full.height);
-      capRenderer.render(full, cr.uv, edLook(), ow, oh, Math.random() * 50);
-      const out = compose(capRenderer.canvas, C, 0, it.date, { frame: ED.frame, caption: ED.caption.trim() });
+      capRenderer.render(full, cr.uv, look, ow, oh, Math.random() * 50);
+      const out = compose(capRenderer.canvas, C, 0, it.date, { frame, caption });
       capRenderer.canvas.width = 1; capRenderer.canvas.height = 1;
       full.width = full.height = 0;
       const blob = await toBlob(out, 'image/jpeg', 0.92);
@@ -950,6 +1053,7 @@ $('#edReveal').onclick = async () => {
   }
   btn.disabled = false;
   ED.busy = false;
+  $('#editor').classList.remove('busy');
   closeEditor();
   if (!ok) { toast('Não deu para revelar'); return; }
   await openGallery();
@@ -1115,7 +1219,8 @@ function openPrint(items) {
   $('#print').hidden = false;
   renderPrintPanel();
 }
-$('#prBack').onclick = () => { $('#print').hidden = true; };
+let pdfJob = 0;
+$('#prBack').onclick = () => { pdfJob++; $('#print').classList.remove('busy'); $('#prMake').disabled = false; $('#print').hidden = true; };
 const prPick = (sel, key) => $(sel).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; PR[key] = b.dataset.v; renderPrintPanel(); });
 prPick('#prPaper', 'paper'); prPick('#prOrient', 'orient'); prPick('#prSize', 'size'); prPick('#prMargin', 'margin');
 $('#prCw').value = PR.cw; $('#prCh').value = PR.ch;
@@ -1165,7 +1270,9 @@ $('#prMake').onclick = async () => {
     return;
   }
   if (!PR.items.length) return;
+  const job = ++pdfJob;
   btn.disabled = true;
+  $('#print').classList.add('busy');
   try {
     const L = layoutPrint();
     const inch2 = (L.PW * L.PH) / 645.16;
@@ -1175,15 +1282,23 @@ $('#prMake').onclick = async () => {
     for (let i = 0; i < L.pages.length; i++) {
       btn.textContent = `Montando folha ${i + 1}/${L.pages.length}…`;
       const pg = L.pages[i];
-      const imgs = [];
-      for (const it of pg.items) { try { const { im, url } = await loadImage(it.sh.blob); imgs.push(im); setTimeout(() => URL.revokeObjectURL(url), 1000); } catch { imgs.push(null); } }
       const c = document.createElement('canvas');
       c.width = Math.round(L.PW * ppm); c.height = Math.round(L.PH * ppm);
-      drawPage(c.getContext('2d'), L, pg, ppm, null, imgs);
+      const g = c.getContext('2d');
+      drawPage(g, L, pg, ppm, null, []);
+      // uma foto por vez, para não estourar a memória do iPhone
+      for (const it of pg.items) {
+        try {
+          const { im, url } = await loadImage(it.sh.blob);
+          g.drawImage(im, it.x * ppm, it.y * ppm, it.w * ppm, it.h * ppm);
+          URL.revokeObjectURL(url); im.src = '';
+        } catch { /* fica o quadro cinza */ }
+      }
       const jpeg = new Uint8Array(await (await toBlob(c, 'image/jpeg', 0.93)).arrayBuffer());
       out.push({ jpeg, wPx: c.width, hPx: c.height, wPt: L.PW * 72 / 25.4, hPt: L.PH * 72 / 25.4 });
       c.width = c.height = 0;
     }
+    if (job !== pdfJob) return;
     const name = PR.paper === 'custom' ? `${PR.cw}x${PR.ch}cm` : byId(PAPERS, PR.paper).name.replace('×', 'x');
     PR.pdf = new File([buildPdf(out)], `grao_impressao_${name}.pdf`, { type: 'application/pdf' });
     btn.textContent = 'Compartilhar / Imprimir PDF';
@@ -1194,6 +1309,7 @@ $('#prMake').onclick = async () => {
     btn.textContent = 'Gerar PDF';
   }
   btn.disabled = false;
+  $('#print').classList.remove('busy');
 };
 
 // ---------- início ----------
@@ -1209,6 +1325,7 @@ async function start(fromGesture) {
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' && rec) stopRec();
+  if (document.visibilityState !== 'visible' && mode !== 'video') stopMic();
   if (document.visibilityState !== 'visible' || !source || source.kind !== 'camera') return;
   if (track && track.readyState === 'ended') startCamera();
   else $('#video').play().catch(() => {});
@@ -1228,13 +1345,23 @@ async function init() {
   $('#startBtn').onclick = () => start(true);
   if (localStorage.getItem('grao.started') && standalone) {
     start(false);
-    const once = () => { if (!motion.available) motion.requestPermission(); document.removeEventListener('pointerdown', once); };
-    document.addEventListener('pointerdown', once);
+    const once = async () => {
+      if (motion.available || await motion.requestPermission()) {
+        document.removeEventListener('click', once); document.removeEventListener('touchend', once);
+      }
+    };
+    document.addEventListener('click', once); document.addEventListener('touchend', once);
   }
   window.addEventListener('resize', () => { if (!$('#camera').hidden) fitVF(); });
   requestAnimationFrame(loop);
 
   const local = ['localhost', '127.0.0.1'].includes(location.hostname);
-  if ('serviceWorker' in navigator && !local && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && !local && location.protocol === 'https:') {
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    // versão nova chegou: recarrega (só se não estiver gravando nem revelando)
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !rec && !busy && !ED.busy) location.reload(); });
+  }
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 }
 init();

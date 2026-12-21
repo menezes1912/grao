@@ -18,6 +18,7 @@ function tx(mode, fn) {
     const req = fn(t.objectStore(STORE));
     t.oncomplete = () => res(req && req.result);
     t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error || new Error('abort'));
   }));
 }
 

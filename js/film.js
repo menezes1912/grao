@@ -158,7 +158,7 @@ void main(){
   vec3 c = samp(uv);
   vec3 c0 = c;
 
-  if (u_soft > 0.0) {
+  if (abs(u_soft) > 0.001) { // positivo = suaviza, negativo = dá nitidez
     vec2 o = unit * 0.0016;
     vec3 b = (samp(uv + vec2(o.x, 0.0)) + samp(uv - vec2(o.x, 0.0)) + samp(uv + vec2(0.0, o.y)) + samp(uv - vec2(0.0, o.y))) * 0.25;
     c = mix(c, b, u_soft);
