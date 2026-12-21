@@ -8,14 +8,18 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ROLL_SIZE = 36;
 
 // ---------- estado ----------
-const S = Object.assign({ camera: 'slr', lens: 'z3570', film: 'ouro', focal: 50, comp: 0, grid: true, assist: true, frame: 'branco', wb: 'auto', temp: 0 },
+const S = Object.assign({ camera: 'slr', lens: 'z3570', film: 'ouro', focal: 50, comp: 0, grid: true, assist: true, frame: 'branco', wb: 'auto', temp: 0, facing: 'environment', timer: 0, flash: false, leaks: false },
   JSON.parse(localStorage.getItem('grao.settings') || '{}'));
 const roll = Object.assign({ n: 1, frame: 0 }, JSON.parse(localStorage.getItem('grao.roll') || '{}'));
 let saveT = 0;
 const save = () => { clearTimeout(saveT); saveT = setTimeout(() => localStorage.setItem('grao.settings', JSON.stringify(S)), 250); };
 const saveRoll = () => localStorage.setItem('grao.roll', JSON.stringify(roll));
 
-const cam = () => CAMERAS.find(c => c.id === S.camera) || CAMERAS[0];
+let mode = 'foto';
+const baseCam = () => CAMERAS.find(c => c.id === S.camera) || CAMERAS[0];
+// na cabine o visor mostra o quadro de cada foto da tira (4:3 deitado)
+const cam = () => mode === 'cabine' ? { ...baseCam(), aspect: 4 / 3, date: false } : baseCam();
+const mirrored = () => S.facing === 'user';
 const lens = () => LENSES.find(l => l.id === S.lens) || LENSES[3];
 const film = () => FILMS.find(f => f.id === S.film) || FILMS[0];
 const byId = (list, id) => list.find(x => x.id === id) || list[0];
@@ -31,11 +35,12 @@ async function startCamera() {
   const forceDemo = new URLSearchParams(location.search).has('demo');
   try {
     if (forceDemo || !navigator.mediaDevices?.getUserMedia) throw new Error('sem câmera');
+    const v = $('#video');
+    if (v.srcObject) { v.srcObject.getTracks().forEach(t => t.stop()); v.srcObject = null; }
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 4032 }, height: { ideal: 3024 } },
+      video: { facingMode: { ideal: S.facing }, width: { ideal: 4032 }, height: { ideal: 3024 } },
     });
-    const v = $('#video');
     v.srcObject = stream;
     await v.play().catch(() => {});
     track = stream.getVideoTracks()[0];
@@ -89,7 +94,9 @@ function computeCrop(srcW, srcH, aspect, dig) {
   if (ch > srcH) { ch = srcH; cw = srcH * aspect; }
   cw /= dig; ch /= dig;
   const x = (srcW - cw) / 2, y = (srcH - ch) / 2;
-  return { x, y, w: cw, h: ch, uv: [x / srcW, y / srcH, cw / srcW, ch / srcH] };
+  // selfie: espelha (o que sai é igual ao que se vê, como na câmera do iPhone)
+  const uv = mirrored() ? [(x + cw) / srcW, y / srcH, -cw / srcW, ch / srcH] : [x / srcW, y / srcH, cw / srcW, ch / srcH];
+  return { x, y, w: cw, h: ch, uv };
 }
 
 // zoom: usa o zoom do aparelho quando existe, o resto é recorte digital
@@ -132,7 +139,7 @@ function loop(t) {
   if (!pw || !ph) return;
   const C = cam();
   const crop = computeCrop(source.w(), source.h(), C.aspect, digital);
-  const look = buildLook(film(), lens(), C, swComp(), wbGain());
+  const look = fxLook(buildLook(film(), lens(), C, swComp(), wbGain()));
   renderer.render(source.el, crop.uv, look, pw, ph, Math.floor(t / 70) % 97);
   if (rec) {
     recRenderer.render(source.el, crop.uv, look, rec.w, rec.h, Math.random() * 97, rec.rot);
@@ -221,7 +228,7 @@ function updateLight(a) {
   }
   // exposição pelo ponto tocado
   if (FP && !FP.locked) {
-    const sp = analyzer.spot(FP.x, FP.y);
+    const sp = analyzer.spot(mirrored() ? 1 - FP.x : FP.x, FP.y);
     if (sp != null) aeOff += (clamp((a.ev - sp) * 0.8, -1.8, 1.8) - aeOff) * 0.35;
   }
   const tag = S.wb === 'manual' ? 'MANUAL' : 'AUTO';
@@ -269,7 +276,7 @@ function focusTo(cx, cy, lock) {
   // foco e medição do próprio iPhone no ponto, quando o navegador deixa
   if (track && source && source.kind === 'camera') {
     const crop = computeCrop(source.w(), source.h(), cam().aspect, digital);
-    const sx = (crop.x + x * crop.w) / source.w(), sy = (crop.y + y * crop.h) / source.h();
+    const sx = (crop.x + (mirrored() ? 1 - x : x) * crop.w) / source.w(), sy = (crop.y + y * crop.h) / source.h();
     const adv = {};
     if ('pointsOfInterest' in caps) adv.pointsOfInterest = [{ x: sx, y: sy }];
     if (caps.focusMode && caps.focusMode.includes('single-shot')) adv.focusMode = 'single-shot';
@@ -277,7 +284,7 @@ function focusTo(cx, cy, lock) {
     if (Object.keys(adv).length) track.applyConstraints({ advanced: [adv] }).catch(() => {});
   }
 }
-function focusReset() {
+function focusReset(silent) {
   FP = null; aeOff = 0;
   $('#focusBox').className = 'focus-box'; $('#aeLock').classList.remove('on');
   if (track && caps.focusMode && caps.focusMode.includes('continuous')) {
@@ -285,11 +292,11 @@ function focusReset() {
     if (caps.exposureMode && caps.exposureMode.includes('continuous')) adv.exposureMode = 'continuous';
     track.applyConstraints({ advanced: [adv] }).catch(() => {});
   }
-  toast('Foco e luz automáticos');
+  if (!silent) toast('Foco e luz automáticos');
 }
 let vtap = null, lastVTap = 0, longT = 0;
 $('#vf').addEventListener('pointerdown', e => {
-  if (!e.isPrimary || e.target.closest('.meter, .ruler, .light-panel, .light-btn')) return;
+  if (!e.isPrimary || e.target.closest('.meter, .ruler, .light-panel, .light-btn, .vf-tools')) return;
   if (!$('#lightPanel').hidden) { $('#lightPanel').hidden = true; vtap = null; return; }
   vtap = { x: e.clientX, y: e.clientY, comp: S.comp, drag: false, done: false };
   clearTimeout(longT);
@@ -429,8 +436,9 @@ function updateAssist(a) {
 
   const subj = $('#subject'), tgt = $('#target');
   if (on && a.subject && a.target) {
-    subj.style.left = a.subject.x * 100 + '%'; subj.style.top = a.subject.y * 100 + '%';
-    tgt.style.left = a.target.x * 100 + '%'; tgt.style.top = a.target.y * 100 + '%';
+    const mx = x => (mirrored() ? 1 - x : x) * 100 + '%';
+    subj.style.left = mx(a.subject.x); subj.style.top = a.subject.y * 100 + '%';
+    tgt.style.left = mx(a.target.x); tgt.style.top = a.target.y * 100 + '%';
     subj.className = 'subject on' + (a.aligned ? ' ok' : '');
     tgt.className = 'target on' + (a.aligned ? ' ok' : '');
   } else { subj.className = 'subject'; tgt.className = 'target'; }
@@ -731,23 +739,29 @@ async function shoot() {
     const k = Math.min(1, 4032 / Math.max(ow, oh));
     ow = Math.round(ow * k); oh = Math.round(oh * k);
     if (!capRenderer) capRenderer = new FilmRenderer(document.createElement('canvas'));
-    const look = buildLook(F, Lz, C, swComp(), wbGain());
+    const look = fxLook(buildLook(F, Lz, C, swComp(), wbGain()), true);
     look.soft -= 0.45; // nitidez extra na foto final
     // pouca luz: junta vários quadros (modo noite automático)
     const dark = lastA && (lastA.dark || lastA.ev < -1.2);
     const dim = lastA && lastA.ev < -0.5;
     const forceNight = new URLSearchParams(location.search).has('noite');
-    const nFrames = forceNight ? 8 : source.kind === 'camera' ? (dark ? 8 : dim ? 4 : 1) : 1;
+    const nFrames = S.flash ? 1 : forceNight ? 8 : source.kind === 'camera' ? (dark ? 8 : dim ? 4 : 1) : 1;
+    if (S.flash) await torch(true);
     let srcEl = source.el, uv = crop.uv, stacked = null;
     if (nFrames > 1) {
       $('#hint').textContent = 'Modo noite: segure firme…'; $('#hint').className = 'hint gold';
       stacked = await stackFrames(crop, nFrames);
-      srcEl = stacked.canvas; uv = [0, 0, 1, 1];
+      srcEl = stacked.canvas; uv = mirrored() ? [1, 0, -1, 1] : [0, 0, 1, 1];
     }
     capRenderer.render(srcEl, uv, look, ow, oh, Math.random() * 50);
+    torch(false);
     if (stacked) { stacked.canvas.width = stacked.canvas.height = 0; hintCur = ''; }
     const rot = motion.available ? motion.orientation : 0;
-    const out = compose(capRenderer.canvas, C, rot, new Date(), { frame: S.frame });
+    let filmed = capRenderer.canvas;
+    if (S.leaks) { filmed = document.createElement('canvas'); filmed.width = ow; filmed.height = oh; filmed.getContext('2d').drawImage(capRenderer.canvas, 0, 0); addDust(filmed); }
+    newLeak();
+    const out = compose(filmed, C, rot, new Date(), { frame: S.frame });
+    if (filmed !== capRenderer.canvas) filmed.width = filmed.height = 0;
     capRenderer.canvas.width = 1; capRenderer.canvas.height = 1;
     const blob = await toBlob(out, 'image/jpeg', 0.92);
     const thumb = await makeThumb(out, 420);
@@ -766,7 +780,104 @@ async function shoot() {
   }
   busy = false;
 }
-$('#shutter').addEventListener('click', () => (mode === 'video' ? toggleRec() : shoot()));
+// ---------- timer, cabine ----------
+let counting = null;
+function beep(hi) {
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state === 'suspended') ac.resume();
+    const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+    o.frequency.value = hi ? 1320 : 880; g.gain.setValueAtTime(0.18, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 0.13);
+  } catch { /* sem som */ }
+}
+// contagem regressiva na tela; devolve false se cancelou
+function countdown(n, sub = '') {
+  return new Promise(res => {
+    const box = $('#count');
+    counting = { cancel: () => { clearInterval(counting.t); counting = null; box.hidden = true; res(false); } };
+    let left = n;
+    const show = () => { $('#countN').textContent = left; $('#countSub').textContent = sub; box.hidden = false;
+      box.classList.remove('tick'); void box.offsetWidth; box.classList.add('tick'); beep(left === 1); };
+    show();
+    counting.t = setInterval(() => {
+      left--;
+      if (left <= 0) { clearInterval(counting.t); counting = null; box.hidden = true; res(true); }
+      else show();
+    }, 1000);
+  });
+}
+async function trigger() {
+  if (counting) { counting.cancel(); toast('Cancelado'); return; }
+  if (mode === 'video') { if (!rec && S.timer && !await countdown(S.timer)) return; toggleRec(); return; }
+  if (mode === 'cabine') { booth(); return; }
+  if (S.timer && !await countdown(S.timer)) return;
+  shoot();
+}
+$('#shutter').addEventListener('click', trigger);
+
+// cabine de fotos: 4 fotos seguidas, montadas numa tira vertical
+let boothBusy = false;
+async function booth() {
+  if (boothBusy || busy || !source || !source.ready()) return;
+  boothBusy = true;
+  const frames = [];
+  try {
+    for (let i = 0; i < 4; i++) {
+      if (!await countdown(i === 0 ? Math.max(3, S.timer) : 3, `${i + 1} de 4`)) { boothBusy = false; return; }
+      frames.push(await captureFilm(4 / 3, 1200));
+    }
+    const C = baseCam(), F = film(), Lz = lens();
+    const strip = buildStrip(frames, new Date());
+    frames.forEach(f => { f.width = f.height = 0; });
+    const blob = await toBlob(strip, 'image/jpeg', 0.92);
+    const thumb = await makeThumb(strip, 420);
+    const count = (await store.allShots()).filter(x => x.roll === -2).length;
+    await store.addShot({ blob, thumb, w: strip.width, h: strip.height, created: Date.now(), camera: C.id, lens: Lz.id, focal: S.focal,
+      film: F.id, roll: -2, frame: count + 1, print: { w: 50, h: 150 }, kind: 'tira' });
+    strip.width = strip.height = 0;
+    setThumb(thumb, true);
+    toast('Tira pronta! Está em FOTOS → Cabine');
+  } catch (e) { console.error(e); toast('Não deu para montar a tira'); }
+  boothBusy = false;
+}
+// uma foto com filme (sem moldura), num canvas 2D
+async function captureFilm(aspect, longSide) {
+  shutterSound();
+  const fl = $('#flash'); fl.classList.remove('go'); void fl.offsetWidth; fl.classList.add('go');
+  await torch(true);
+  const crop = computeCrop(source.w(), source.h(), aspect, digital);
+  const ow = aspect >= 1 ? longSide : Math.round(longSide * aspect), oh = aspect >= 1 ? Math.round(longSide / aspect) : longSide;
+  if (!capRenderer) capRenderer = new FilmRenderer(document.createElement('canvas'));
+  const look = fxLook(buildLook(film(), lens(), cam(), swComp(), wbGain()), true);
+  look.soft -= 0.45;
+  capRenderer.render(source.el, crop.uv, look, ow, oh, Math.random() * 50);
+  torch(false);
+  const c = document.createElement('canvas'); c.width = ow; c.height = oh;
+  c.getContext('2d').drawImage(capRenderer.canvas, 0, 0);
+  if (S.leaks) addDust(c);
+  newLeak();
+  return c;
+}
+function buildStrip(frames, date) {
+  const pw = frames[0].width, ph = frames[0].height;
+  const side = Math.round(pw * 0.058), gap = Math.round(pw * 0.042), top = side;
+  const W = pw + side * 2;
+  const H = Math.round(W * 3); // tira 5 × 15 cm
+  const bottom = H - top - ph * 4 - gap * 3;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const fc = byId(FRAME_COLORS, S.frame);
+  g.fillStyle = fc.hex || '#f6f3ec'; g.fillRect(0, 0, W, H);
+  frames.forEach((f, i) => g.drawImage(f, side, top + i * (ph + gap)));
+  const p = n => String(n).padStart(2, '0');
+  const fs = Math.round(Math.min(bottom * 0.32, W * 0.05));
+  g.font = `bold ${fs}px "Courier New", Courier, monospace`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = fc.dark ? 'rgba(240,236,225,.75)' : 'rgba(40,40,40,.55)';
+  g.fillText(`${p(date.getDate())} · ${p(date.getMonth() + 1)} · ${date.getFullYear()}`, W / 2, H - bottom / 2);
+  return c;
+}
 
 let thumbUrl = null;
 function setThumb(blob, anim) {
@@ -787,7 +898,18 @@ async function loadShots() {
   shots = (await store.allShots()).sort((a, b) => b.created - a.created);
 }
 
+// o iPhone aceita muitas fotos por vez, mas lotes menores são mais seguros
+const BACKUP_BATCH = 30;
+let storageTxt = '';
+async function updateStorage() {
+  try {
+    const e = await navigator.storage.estimate();
+    const mb = e.usage / 1048576;
+    storageTxt = `O app está usando ${mb >= 1024 ? (mb / 1024).toFixed(1).replace('.', ',') + ' GB' : Math.max(1, Math.round(mb)) + ' MB'}.`;
+  } catch { storageTxt = ''; }
+}
 async function openGallery() {
+  updateStorage().then(() => { if (!$('#gallery').hidden) renderGallery(); });
   running = false;
   await loadShots();
   renderGallery();
@@ -806,15 +928,23 @@ function renderGallery() {
       <div class="empty-actions"><button class="ghost" data-act="cam">Tirar com a câmera do iPhone</button><button class="ghost" data-act="gal">Escolher da galeria</button></div>`;
     return;
   }
+  let h = '';
+  if (!SEL) {
+    const pend = shots.filter(s => !s.saved);
+    h += pend.length
+      ? `<div class="backup warn"><div><b>${pend.length} ${pend.length > 1 ? 'itens ainda não salvos' : 'item ainda não salvo'} na galeria</b>
+          <span>Se o app for apagado, eles somem.${storageTxt ? ' ' + storageTxt : ''}</span></div>
+          <button data-act="backup">Salvar ${pend.length > BACKUP_BATCH ? BACKUP_BATCH + ' agora' : 'tudo'}</button></div>`
+      : `<div class="backup ok"><b>✓ Tudo salvo na galeria do iPhone</b>${storageTxt ? `<span>${storageTxt}</span>` : ''}</div>`;
+  }
   const groups = new Map();
   for (const s of shots) { if (!groups.has(s.roll)) groups.set(s.roll, []); groups.get(s.roll).push(s); }
-  let h = '';
   for (const [n, list] of groups) {
     const films = [...new Set(list.map(s => byId(FILMS, s.film).name))].join(', ');
-    const title = n === 0 ? 'Reveladas do iPhone' : n === -1 ? 'Vídeos' : `Rolo ${n}`;
-    const unit = n === 0 ? 'foto' : n === -1 ? 'vídeo' : 'pose';
+    const title = n === 0 ? 'Reveladas do iPhone' : n === -1 ? 'Vídeos' : n === -2 ? 'Cabine' : `Rolo ${n}`;
+    const unit = n === 0 ? 'foto' : n === -1 ? 'vídeo' : n === -2 ? 'tira' : 'pose';
     h += `<div class="roll"><div class="roll-head"><div><h3>${title}</h3><span>${list.length} ${unit}${list.length > 1 ? 's' : ''} · ${films}</span></div>
-      ${SEL && n === -1 ? '' : `<button data-roll="${n}">${SEL ? 'Selecionar' : 'Salvar ' + (n === 0 ? 'todas' : n === -1 ? 'todos' : 'rolo')}</button>`}</div><div class="roll-grid">`;
+      ${SEL && n === -1 ? '' : `<button data-roll="${n}">${SEL ? 'Selecionar' : 'Salvar ' + (n === 0 || n === -2 ? 'todas' : n === -1 ? 'todos' : 'rolo')}</button>`}</div><div class="roll-grid">`;
     for (const s of list) h += `<button data-id="${s.id}" class="${SEL && SEL.has(s.id) ? 'picked' : ''}"><img src="${urlFor('t' + s.id, s.thumb)}" alt="">${s.kind === 'video' ? `<em class="vid">▶ ${fmtTime(s.duration || 0)}</em>` : `<em>${String(s.frame).padStart(2, '0')}</em>`}</button>`;
     h += '</div></div>';
   }
@@ -823,6 +953,11 @@ function renderGallery() {
 $('#rolls').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.dataset.act === 'backup') {
+    const pend = shots.filter(s => !s.saved).slice(0, BACKUP_BATCH);
+    shareShots(pend).then(ok => { if (ok) { const left = shots.filter(s => !s.saved).length; toast(left ? `Faltam ${left}: toque de novo em Salvar` : 'Tudo salvo!'); } });
+    return;
+  }
   if (b.dataset.act) { $(b.dataset.act === 'cam' ? '#fileCam' : '#fileGal').click(); return; }
   if (SEL) {
     if (b.dataset.roll) {
@@ -873,7 +1008,7 @@ function renderViewer() {
   else { vv.pause(); $('#vImg').src = urlFor('f' + s.id, s.blob); }
   const d = new Date(s.created);
   const when = `${d.toLocaleDateString('pt-BR')} ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
-  $('#vMeta').textContent = isVid ? `Vídeo · ${fmtTime(s.duration || 0)} · ${when}` : s.roll === 0 ? `Revelada · ${when}` : `Rolo ${s.roll} · ${String(s.frame).padStart(2, '0')}/${ROLL_SIZE} · ${when}`;
+  $('#vMeta').textContent = isVid ? `Vídeo · ${fmtTime(s.duration || 0)} · ${when}` : s.roll === -2 ? `Cabine · tira ${s.frame} · ${when}` : s.roll === 0 ? `Revelada · ${when}` : `Rolo ${s.roll} · ${String(s.frame).padStart(2, '0')}/${ROLL_SIZE} · ${when}`;
 }
 $('#vClose').onclick = () => { $('#vVid').pause(); $('#viewer').hidden = true; };
 let vx0 = null;
@@ -892,12 +1027,15 @@ async function shareShots(list) {
       const ext = (s.mime || '').includes('webm') ? 'webm' : 'mp4';
       return new File([s.blob], `grao_video_${String(s.frame).padStart(2, '0')}.${ext}`, { type: s.mime || 'video/mp4' });
     }
-    return new File([s.blob], `grao_rolo${s.roll}_${String(s.frame).padStart(2, '0')}.jpg`, { type: 'image/jpeg' });
+    const tag = s.roll === -2 ? 'cabine' : s.roll === 0 ? 'revelada' : 'rolo' + s.roll;
+    return new File([s.blob], `grao_${tag}_${String(s.frame).padStart(2, '0')}_${s.id}.jpg`, { type: 'image/jpeg' });
   });
+  let ok = false;
   if (navigator.canShare && navigator.canShare({ files })) {
-    try { await navigator.share({ files }); }
+    try { await navigator.share({ files }); ok = true; }
     catch (e) { if (e.name !== 'AbortError') toast('Não deu para abrir o compartilhamento'); }
   } else {
+    ok = true;
     for (const f of files) {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(f); a.download = f.name;
@@ -905,6 +1043,12 @@ async function shareShots(list) {
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     }
   }
+  // marca como salvas (para o aviso de backup)
+  if (ok) {
+    for (const s of list) if (!s.saved) { s.saved = Date.now(); store.putShot(s).catch(() => {}); }
+    if (!$('#gallery').hidden) renderGallery();
+  }
+  return ok;
 }
 $('#vSave').onclick = () => shareShots([shots[vIdx]]);
 
@@ -931,15 +1075,18 @@ $('#vDel').onclick = async () => {
 };
 
 // ---------- vídeo ----------
-let mode = 'foto', rec = null, recRenderer = null, micStream = null, recTimer = 0;
+let rec = null, recRenderer = null, micStream = null, recTimer = 0;
 const recCanvas = $('#recCanvas');
 const MAX_REC = 5 * 60;
 
 async function setMode(m) {
-  if (rec || m === mode) return;
+  if (rec || boothBusy || counting || m === mode) return;
   mode = m;
   document.querySelectorAll('#mode button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
   $('#shutter').classList.toggle('video', m === 'video');
+  $('#shutter').classList.toggle('booth', m === 'cabine');
+  fitVF();
+  if (m === 'cabine') toast('Cabine: 4 fotos seguidas, de 3 em 3 segundos, numa tira');
   if (m !== 'video') { stopMic(); return; }
   if (!window.MediaRecorder || !recCanvas.captureStream) { toast('Este aparelho não grava vídeo pelo navegador'); return; }
   if (!micStream && navigator.mediaDevices?.getUserMedia) {
@@ -998,7 +1145,7 @@ async function startRec() {
   const w = rot ? ih : iw, h = rot ? iw : ih;
   if (!recRenderer) recRenderer = new FilmRenderer(recCanvas);
   const crop = computeCrop(source.w(), source.h(), C.aspect, digital);
-  recRenderer.render(source.el, crop.uv, buildLook(film(), lens(), C, swComp(), wbGain()), w, h, 1, rot);
+  recRenderer.render(source.el, crop.uv, fxLook(buildLook(film(), lens(), C, swComp(), wbGain())), w, h, 1, rot);
   const tracks = [...recCanvas.captureStream(30).getVideoTracks()];
   if (micStream) tracks.push(...micStream.getAudioTracks().filter(t => t.readyState === 'live'));
   const mime = pickMime();
@@ -1048,6 +1195,74 @@ async function finishRec(r) {
     toast(`Vídeo de ${fmtTime(r.duration)} salvo em Fotos`);
   } catch (e) { console.error(e); toast('Não deu para guardar o vídeo'); }
 }
+
+
+
+// ---------- flash e vazamento de luz ----------
+let leakSpots = null;
+const LEAK_COLORS = [[1.0, 0.42, 0.08], [1.0, 0.22, 0.1], [1.0, 0.7, 0.25], [0.95, 0.3, 0.45]];
+// sorteia novas manchas (cada foto sai diferente)
+function newLeak() {
+  const r = Math.random, pick = () => LEAK_COLORS[Math.floor(r() * LEAK_COLORS.length)];
+  const edge = () => { const side = r() < 0.5; return side ? [r() < 0.5 ? -0.06 : 1.06, 0.1 + r() * 0.8] : [0.1 + r() * 0.8, r() < 0.5 ? -0.06 : 1.06]; };
+  const a = edge(), b = r() < 0.6 ? edge() : [a[0] + (r() - 0.5) * 0.3, a[1] + (r() - 0.5) * 0.3];
+  leakSpots = [[a[0], a[1], 0.3 + r() * 0.35], [b[0], b[1], 0.15 + r() * 0.3], pick(), pick().map(v => v * 0.8)];
+}
+function fxLook(look, final) {
+  if (S.flash) { look.flash = 1; look.contrast += 0.12; look.roll *= 0.6; }
+  if (S.leaks && leakSpots) { look.leak = final ? 0.9 : 0.75; look.leakSpots = leakSpots; }
+  return look;
+}
+// poeira e pequenos riscos, aleatórios
+function addDust(c) {
+  const g = c.getContext('2d'), W = c.width, H = c.height, k = Math.min(W, H) / 1000, r = Math.random;
+  const n = 14 + Math.floor(r() * 22);
+  for (let i = 0; i < n; i++) {
+    g.fillStyle = r() < 0.7 ? `rgba(255,255,255,${0.25 + r() * 0.45})` : `rgba(20,16,12,${0.3 + r() * 0.4})`;
+    g.beginPath(); g.ellipse(r() * W, r() * H, (0.6 + r() * 2.2) * k, (0.6 + r() * 2.2) * k, r() * 3, 0, 6.3); g.fill();
+  }
+  const hairs = 1 + Math.floor(r() * 3);
+  for (let i = 0; i < hairs; i++) {
+    g.strokeStyle = `rgba(250,248,240,${0.2 + r() * 0.3})`; g.lineWidth = (0.6 + r()) * k;
+    const x = r() * W, y = r() * H, len = (20 + r() * 60) * k;
+    g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x + len * (r() - 0.5), y + len * r(), x + len * (r() - 0.5), y + len * r(), x + len * (r() - 0.5), y + len);
+    g.stroke();
+  }
+  if (r() < 0.5) { // risco vertical fino, de filme arrastado
+    const x = r() * W;
+    g.strokeStyle = `rgba(255,255,255,${0.12 + r() * 0.15})`; g.lineWidth = 0.8 * k;
+    g.beginPath(); g.moveTo(x, 0); g.lineTo(x + (r() - 0.5) * 20 * k, H); g.stroke();
+  }
+}
+// lanterna do iPhone como flash, quando o navegador deixa
+async function torch(on) {
+  if (!S.flash || !track || !caps || !caps.torch || !source || source.kind !== 'camera') return;
+  try {
+    await track.applyConstraints({ advanced: [{ torch: on }] });
+    if (on) await new Promise(r => setTimeout(r, 380)); // dá tempo da exposição se ajustar
+  } catch { caps.torch = false; }
+}
+
+// ---------- ferramentas do visor: selfie, timer, flash, vazamento ----------
+function applyTools() {
+  $('#flipBtn').classList.toggle('on', mirrored());
+  $('#timerBtn').classList.toggle('on', !!S.timer); $('#timerV').textContent = S.timer ? S.timer + 's' : '';
+  $('#flashBtn').classList.toggle('on', S.flash);
+  $('#leakBtn').classList.toggle('on', S.leaks);
+}
+$('#flipBtn').onclick = async () => {
+  if (rec || boothBusy) return;
+  S.facing = mirrored() ? 'environment' : 'user'; save(); applyTools();
+  focusReset(true);
+  await startCamera();
+  toast(mirrored() ? 'Câmera da frente (selfie)' : 'Câmera de trás');
+};
+$('#timerBtn').onclick = () => { S.timer = S.timer === 0 ? 3 : S.timer === 3 ? 10 : 0; save(); applyTools(); toast(S.timer ? `Timer de ${S.timer} segundos` : 'Timer desligado'); };
+$('#flashBtn').onclick = () => {
+  S.flash = !S.flash; save(); applyTools();
+  toast(S.flash ? (caps && caps.torch ? 'Flash ligado (usa a lanterna do iPhone)' : 'Flash ligado: visual de câmera descartável') : 'Flash desligado');
+};
+$('#leakBtn').onclick = () => { S.leaks = !S.leaks; save(); applyTools(); newLeak(); toast(S.leaks ? 'Vazamento de luz e poeira: cada foto sai diferente' : 'Vazamento de luz desligado'); };
 
 // ---------- revelar fotos do iPhone / galeria ----------
 let edRenderer = null;
@@ -1280,7 +1495,7 @@ function paperMM(orient = PR.orient) {
 }
 function boxFor(sh) {
   let w, h;
-  if (PR.size === 'real') { const p = byId(CAMERAS, sh.camera).print || { w: 100, h: 150 }; w = p.w; h = p.h; }
+  if (PR.size === 'real') { const p = sh.print || byId(CAMERAS, sh.camera).print || { w: 100, h: 150 }; w = p.w; h = p.h; }
   else if (PR.size === 'custom') { w = clamp(+PR.pw || 3, 1, 100) * 10; h = clamp(+PR.ph || 5, 1, 100) * 10; }
   else { const z = byId(PHOTO_SIZES, PR.size); w = z.w; h = z.h; }
   const land = sh.w > sh.h;
@@ -1562,7 +1777,7 @@ document.addEventListener('visibilitychange', () => {
 async function init() {
   try { renderer = new FilmRenderer($('#view')); }
   catch (e) { $('.intro-note').textContent = 'Este aparelho não suporta o motor gráfico (WebGL).'; $('#startBtn').hidden = true; return; }
-  buildMeter(); updateComp(); updateSelectors(); updateCounter(false); applyToggles();
+  buildMeter(); updateComp(); updateSelectors(); updateCounter(false); applyToggles(); applyTools(); newLeak();
 
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;

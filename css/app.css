@@ -402,3 +402,33 @@ input.temp::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height
 .pr-fill span { display: flex; flex-direction: column; gap: 3px; font-size: 13.5px; color: #efe9dc; }
 .pr-fill small { font-size: 11.5px; color: #9c958a; }
 .pr-row.off .stepper { opacity: .35; pointer-events: none; }
+
+/* ---------- ferramentas do visor: selfie, timer, flash, vazamento ---------- */
+.vf-tools { position: absolute; right: 8px; top: 64px; z-index: 4; display: flex; flex-direction: column; gap: 7px; }
+.vf-tools button { position: relative; width: 34px; height: 34px; border-radius: 50%; background: rgba(20,16,10,.55); border: 1px solid rgba(255,255,255,.18);
+  color: #e9e3d6; display: flex; align-items: center; justify-content: center; }
+.vf-tools button svg { width: 19px; height: 19px; }
+.vf-tools button.on { color: #ffd60a; border-color: rgba(255,214,10,.7); background: rgba(40,30,8,.7); }
+.vf-tools button b { position: absolute; right: -4px; bottom: -4px; font: 700 8.5px/1 -apple-system, sans-serif; background: #ffd60a; color: #111; border-radius: 6px; padding: 2px 3px; }
+.vf-tools button b:empty { display: none; }
+.demo-badge { top: auto; bottom: 96px; right: auto; left: 12px; }
+.count { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; pointer-events: none;
+  background: rgba(0,0,0,.18); }
+.count b { font: 800 120px/1 -apple-system, sans-serif; color: #fff; text-shadow: 0 4px 24px rgba(0,0,0,.6); }
+.count span { font: 700 14px/1 -apple-system, sans-serif; letter-spacing: 1px; color: #ffd60a; text-shadow: 0 1px 6px rgba(0,0,0,.8); }
+.count span:empty { display: none; }
+.count.tick b { animation: ctick 1s ease-out; }
+@keyframes ctick { 0% { transform: scale(1.35); opacity: .3; } 25% { transform: scale(1); opacity: 1; } 100% { opacity: .9; } }
+.mode button { padding: 7px 7px; letter-spacing: .5px; }
+.prism { width: 64px; }
+.shutter.booth span { background: radial-gradient(circle at 40% 35%, #fff2c8, #e8892b); }
+.shutter.booth span::after { content: "4×"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 800 15px/1 -apple-system, sans-serif; color: #3b2208; }
+.shutter span { position: relative; }
+
+/* aviso de backup */
+.backup { display: flex; align-items: center; gap: 12px; margin: 4px 16px 14px; padding: 12px 14px; border-radius: 12px; font-size: 13px; }
+.backup > div { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.backup span { font-size: 11.5px; color: #a8a297; }
+.backup.warn { background: #2a1f12; border: 1px solid rgba(232,137,43,.55); color: #f3dcb8; }
+.backup.warn button { flex: none; padding: 9px 12px; border-radius: 9px; background: var(--orange); color: #1a1208; font: 700 13px/1 -apple-system, sans-serif; }
+.backup.ok { flex-direction: column; align-items: flex-start; gap: 3px; background: #142017; border: 1px solid #2f5a37; color: #b9e3c0; }

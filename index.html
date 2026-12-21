@@ -37,7 +37,7 @@
 <section id="camera" class="screen" hidden>
   <div class="top-plate">
     <div class="counter-win"><span id="counter">00</span></div>
-    <div class="mode" id="mode"><button data-m="foto" class="on">FOTO</button><button data-m="video">VÍDEO</button></div>
+    <div class="mode" id="mode"><button data-m="foto" class="on">FOTO</button><button data-m="video">VÍDEO</button><button data-m="cabine">CABINE</button></div>
     <div class="prism"><div class="prism-glass"><i id="led"></i></div></div>
     <button class="dial" id="gridBtn" aria-label="Grade"><span></span></button>
   </div>
@@ -55,6 +55,13 @@
       </div>
       <div class="ev-readout" id="evReadout">±0.0</div>
       <button class="light-btn" id="lightBtn">☀ AUTO</button>
+      <div class="vf-tools" id="vfTools">
+        <button id="flipBtn" aria-label="Trocar câmera (selfie)"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9.5 12.5a3 3 0 0 1 5-1.6M14.5 13.5a3 3 0 0 1-5 1.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M14.8 9.6v1.6h-1.6M9.2 16.4v-1.6h1.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+        <button id="timerBtn" aria-label="Timer"><svg viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 9.5v4l2.5 2M10 3h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><b id="timerV"></b></button>
+        <button id="flashBtn" aria-label="Flash"><svg viewBox="0 0 24 24"><path d="M13 2 5 13.5h6L10 22l9-12h-6.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></button>
+        <button id="leakBtn" aria-label="Vazamento de luz"><svg viewBox="0 0 24 24"><circle cx="7" cy="8" r="4.5" fill="currentColor" opacity=".55"/><circle cx="17" cy="16" r="5.5" fill="currentColor" opacity=".35"/><circle cx="16" cy="6" r="1.2" fill="currentColor"/><circle cx="8" cy="18" r="1" fill="currentColor"/></svg></button>
+      </div>
+      <div class="count" id="count" hidden><b id="countN">3</b><span id="countSub"></span></div>
       <div class="focus-box" id="focusBox"><i class="sun" id="focusSun"></i></div>
       <div class="ae-lock" id="aeLock">AE/AF TRAVADO</div>
       <div class="film-badge" id="filmBadge">★ OURO 200</div>

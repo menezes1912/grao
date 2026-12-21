@@ -145,6 +145,12 @@ uniform float u_vig;
 uniform float u_soft;
 uniform float u_mix;
 uniform float u_rot;
+uniform float u_flash;
+uniform float u_leak;
+uniform vec3 u_leakA;
+uniform vec3 u_leakB;
+uniform vec3 u_leakColA;
+uniform vec3 u_leakColB;
 
 float hash(vec2 p){
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -191,6 +197,13 @@ void main(){
 
   lin *= exp2(u_exposure);
   lin *= u_wb;
+  if (u_flash > 0.0) { // flash de descartável: assunto estourado de luz, fundo caindo no escuro, luz fria
+    vec2 fp = (uv - 0.5) * u_out / shortSide;
+    float fr = length(fp) / length(0.5 * u_out / shortSide);
+    float fall = 1.0 - smoothstep(0.05, 1.0, fr);
+    lin *= mix(1.0, 0.3 + 2.3 * fall * fall, u_flash);
+    lin *= mix(vec3(1.0), vec3(0.95, 1.0, 1.08), u_flash);
+  }
   lin = lin * (1.0 + u_roll) / (1.0 + lin * u_roll);
 
   vec2 p = (uv - 0.5) * u_out / shortSide;
@@ -216,6 +229,13 @@ void main(){
 
   g = u_fade + g * (1.0 - u_fade * 1.4);
   g *= u_ceil; // teto das altas luzes (filmes escuros: nada chega ao branco)
+  if (u_leak > 0.0) { // vazamento de luz: manchas quentes vindas da borda
+    vec2 lp = uv * u_out / shortSide;
+    float da = length(lp - u_leakA.xy * u_out / shortSide) / u_leakA.z;
+    float db = length(lp - u_leakB.xy * u_out / shortSide) / u_leakB.z;
+    vec3 lk = (u_leakColA * exp(-da * da) + u_leakColB * exp(-db * db)) * u_leak;
+    g = 1.0 - (1.0 - g) * (1.0 - clamp(lk, 0.0, 1.0));
+  }
 
   float gs = max(u_grainSize * shortSide / 1000.0, 0.75);
   vec2 gp = uv * u_out / gs + u_seed * 37.0;
@@ -228,7 +248,7 @@ void main(){
 
 const UNIFORMS = ['u_tex', 'u_crop', 'u_out', 'u_seed', 'u_exposure', 'u_wb', 'u_contrast', 'u_fade', 'u_roll',
   'u_sat', 'u_green', 'u_shadow', 'u_high', 'u_bw', 'u_bwMix', 'u_grain', 'u_grainSize', 'u_hal', 'u_halColor',
-  'u_vig', 'u_soft', 'u_mix', 'u_rot', 'u_ceil'];
+  'u_vig', 'u_soft', 'u_mix', 'u_rot', 'u_ceil', 'u_flash', 'u_leak', 'u_leakA', 'u_leakB', 'u_leakColA', 'u_leakColB'];
 
 export class FilmRenderer {
   constructor(canvas) {
@@ -283,6 +303,11 @@ export class FilmRenderer {
     gl.uniform1f(u.u_contrast, look.contrast);
     gl.uniform1f(u.u_fade, look.fade);
     gl.uniform1f(u.u_ceil, look.ceil == null ? 1 : look.ceil);
+    gl.uniform1f(u.u_flash, look.flash || 0);
+    gl.uniform1f(u.u_leak, look.leak || 0);
+    const L = look.leakSpots || [[0, 0, 1], [0, 0, 1], [0, 0, 0], [0, 0, 0]];
+    gl.uniform3fv(u.u_leakA, L[0]); gl.uniform3fv(u.u_leakB, L[1]);
+    gl.uniform3fv(u.u_leakColA, L[2]); gl.uniform3fv(u.u_leakColB, L[3]);
     gl.uniform1f(u.u_roll, look.roll);
     gl.uniform1f(u.u_sat, look.sat);
     gl.uniform1f(u.u_green, look.green);

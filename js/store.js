@@ -25,3 +25,4 @@ function tx(mode, fn) {
 export const addShot = shot => tx('readwrite', s => s.add(shot));
 export const allShots = () => tx('readonly', s => s.getAll());
 export const deleteShot = id => tx('readwrite', s => s.delete(id));
+export const putShot = shot => tx('readwrite', s => s.put(shot));
