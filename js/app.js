@@ -794,7 +794,7 @@ async function openGallery() {
   $('#gallery').hidden = false;
 }
 function renderGallery() {
-  $('#galTitle').textContent = SEL ? (SEL.size ? `${SEL.size} selecionada${SEL.size > 1 ? 's' : ''}` : 'Escolha as fotos') : 'Revelados';
+  $('#galTitle').textContent = SEL ? (SEL.size ? `${SEL.size} selecionada${SEL.size > 1 ? 's' : ''}` : 'Escolha as fotos') : 'Minhas fotos';
   $('#galPrint').textContent = SEL ? 'Cancelar' : 'Imprimir';
   $('#galPrint').hidden = !shots.length;
   $('#selBar').hidden = !SEL;
@@ -1045,7 +1045,7 @@ async function finishRec(r) {
     await store.addShot({ kind: 'video', blob, thumb, w: r.w, h: r.h, duration: r.duration, mime: type, created: Date.now(),
       camera: r.camera, lens: r.lens, focal: r.focal, film: r.film, roll: -1, frame: count + 1 });
     setThumb(thumb, true);
-    toast(`Vídeo de ${fmtTime(r.duration)} salvo em Revelados`);
+    toast(`Vídeo de ${fmtTime(r.duration)} salvo em Fotos`);
   } catch (e) { console.error(e); toast('Não deu para guardar o vídeo'); }
 }
 

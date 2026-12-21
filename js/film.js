@@ -42,6 +42,14 @@ export const FILMS = [
       hal: 0.0, halColor: [1, 1, 1], vig: 0.55 },
   },
   {
+    id: 'garoa', name: 'Garoa 250', iso: 250,
+    desc: 'Escuro, mas com cor. Fim de tarde chuvoso: verdes profundos, sombras verde-azuladas, céu petróleo, nada estoura. Clima de mata molhada.',
+    can: { body: '#1f3a36', band: '#7fb3a6', text: '#a9d6c9' },
+    look: { exposure: -2.0, wb: [0.86, 1.0, 0.92], contrast: 0.3, fade: 0.025, ceil: 0.6, roll: 0.8, sat: 0.95, green: -0.3,
+      shadow: [-0.012, 0.024, 0.016], high: [-0.03, 0.022, 0.004], bw: 0, grain: 0.1, grainSize: 1.8,
+      hal: 0.0, halColor: [1, 1, 1], vig: 0.45 },
+  },
+  {
     id: 'instante', name: 'Instante 640', iso: 640,
     desc: 'Cor de foto instantânea recém-revelada: tons lavados, sombras verde-azuladas, altas luzes quentes e suaves.',
     can: { body: '#f4f1e8', band: '#2b2b2b', text: '#2b2b2b' },
@@ -87,6 +95,7 @@ export function buildLook(film, lens, camera, comp, wbGain = [1, 1, 1]) {
     roll: f.roll,
     sat: f.sat + (m.sat || 0),
     green: f.green,
+    ceil: f.ceil == null ? 1 : f.ceil,
     shadow: f.shadow,
     high: f.high,
     bw: f.bw,
@@ -120,6 +129,7 @@ uniform float u_exposure;
 uniform vec3 u_wb;
 uniform float u_contrast;
 uniform float u_fade;
+uniform float u_ceil;
 uniform float u_roll;
 uniform float u_sat;
 uniform float u_green;
@@ -205,6 +215,7 @@ void main(){
   g = mix(g, vec3(bw), u_bw);
 
   g = u_fade + g * (1.0 - u_fade * 1.4);
+  g *= u_ceil; // teto das altas luzes (filmes escuros: nada chega ao branco)
 
   float gs = max(u_grainSize * shortSide / 1000.0, 0.75);
   vec2 gp = uv * u_out / gs + u_seed * 37.0;
@@ -217,7 +228,7 @@ void main(){
 
 const UNIFORMS = ['u_tex', 'u_crop', 'u_out', 'u_seed', 'u_exposure', 'u_wb', 'u_contrast', 'u_fade', 'u_roll',
   'u_sat', 'u_green', 'u_shadow', 'u_high', 'u_bw', 'u_bwMix', 'u_grain', 'u_grainSize', 'u_hal', 'u_halColor',
-  'u_vig', 'u_soft', 'u_mix', 'u_rot'];
+  'u_vig', 'u_soft', 'u_mix', 'u_rot', 'u_ceil'];
 
 export class FilmRenderer {
   constructor(canvas) {
@@ -271,6 +282,7 @@ export class FilmRenderer {
     gl.uniform3fv(u.u_wb, look.wb);
     gl.uniform1f(u.u_contrast, look.contrast);
     gl.uniform1f(u.u_fade, look.fade);
+    gl.uniform1f(u.u_ceil, look.ceil == null ? 1 : look.ceil);
     gl.uniform1f(u.u_roll, look.roll);
     gl.uniform1f(u.u_sat, look.sat);
     gl.uniform1f(u.u_green, look.green);

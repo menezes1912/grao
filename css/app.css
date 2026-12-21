@@ -387,3 +387,8 @@ input.temp::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height
 .sheet-colors { margin-top: auto; padding: 0 12px; gap: 7px; }
 .sheet-colors .dot { width: 20px; height: 20px; }
 #sheet:has(.sheet-colors:not([hidden])) .sheet-info p { -webkit-line-clamp: 1; }
+
+/* miniatura com nome: é aqui que ficam as fotos do app */
+.thumb-btn { width: 50px; height: 62px; border: 0; background: none; border-radius: 0; overflow: visible; display: flex; flex-direction: column; align-items: center; gap: 4px; color: #b9b4aa; }
+.thumb-btn .ti { width: 44px; height: 44px; border-radius: 10px; background: #1d1d1e; border: 2px solid #3a3a3a; overflow: hidden; display: block; }
+.thumb-btn small { font: 700 8px/1 -apple-system, sans-serif; letter-spacing: .8px; }
