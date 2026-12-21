@@ -47,6 +47,19 @@ export class Analyzer {
     this.subj = null;
   }
 
+  // luz medida num ponto (x,y de 0 a 1 dentro do quadro), em EV
+  spot(x, y) {
+    if (!this.L) return null;
+    const cx = Math.round(x * (this.W - 1)), cy = Math.round(y * (this.H - 1));
+    let s = 0, n = 0;
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+      const px = cx + dx, py = cy + dy;
+      if (px < 0 || py < 0 || px >= this.W || py >= this.H) continue;
+      s += Math.pow(this.L[py * this.W + px], 2.2); n++;
+    }
+    return n ? Math.log2(Math.max(s / n, 1e-4) / 0.18) : null;
+  }
+
   analyze(el, crop, square) {
     const W = 40, H = Math.max(24, Math.round(40 * crop.h / crop.w));
     if (this.c.width !== W || this.c.height !== H) { this.c.width = W; this.c.height = H; this.prev = null; }
@@ -54,6 +67,7 @@ export class Analyzer {
     const d = this.ctx.getImageData(0, 0, W, H).data;
     const N = W * H;
     const L = new Float32Array(N), S = new Float32Array(N);
+    let cr = 0, cg = 0, cb = 0, cn = 0;
     let wsum = 0, lsum = 0, clip = 0, rS = 0, bS = 0, cSum = 0, cN = 0, eSum = 0, eN = 0, diff = 0, plain = 0;
     for (let y = 0, i = 0; y < H; y++) {
       for (let x = 0; x < W; x++, i++) {
@@ -67,12 +81,14 @@ export class Analyzer {
         lsum += Math.pow(l, 2.2) * w; wsum += w;
         plain += l;
         if (mx > 0.97) clip++;
+        else if (l > 0.05) { cr += r; cg += g; cb += b; cn++; }
         rS += r; bS += b;
         if (dist2 < 0.04) { cSum += l; cN++; } else if (dist2 > 0.12) { eSum += l; eN++; }
         if (this.prev) diff += Math.abs(l - this.prev[i]);
       }
     }
     const ev = Math.log2(Math.max(lsum / wsum, 1e-4) / 0.18);
+    this.L = L; this.W = W; this.H = H;
     const meanL = plain / N;
     if (this.prev) {
       const s = diff / N * 255;
@@ -144,6 +160,7 @@ export class Analyzer {
       golden: rS / Math.max(bS, 1e-3) > 1.28 && meanL > 0.22 && meanL < 0.75,
       backlit: edgeL - center > 0.22,
       dark: meanL < 0.12,
+      cast: cn > 20 ? [cr / cn, cg / cn, cb / cn] : null,
     };
   }
 }

@@ -52,6 +52,9 @@
         <div class="meter-needle" id="meterNeedle"></div>
       </div>
       <div class="ev-readout" id="evReadout">±0.0</div>
+      <button class="light-btn" id="lightBtn">☀ AUTO</button>
+      <div class="focus-box" id="focusBox"><i class="sun" id="focusSun"></i></div>
+      <div class="ae-lock" id="aeLock">AE/AF TRAVADO</div>
       <div class="film-badge" id="filmBadge">★ OURO 200</div>
       <div class="demo-badge" id="demoBadge" hidden>DEMO · sem câmera</div>
       <div class="rec" id="rec" hidden><i></i><span id="recTime">00:00</span></div>
@@ -65,6 +68,14 @@
       <div class="focal-pop" id="focalPop">50mm</div>
       <div class="ruler" id="ruler"><div class="ruler-track" id="rulerTrack"></div><div class="ruler-mark"></div></div>
       <div class="flash" id="flash"></div>
+      <div class="light-panel" id="lightPanel" hidden>
+        <div class="lp-head"><b>Luz</b>
+          <div class="lp-seg" id="lpSeg"><button data-wb="auto">Automática</button><button data-wb="manual">Manual</button></div>
+          <button class="lp-x" id="lpClose" aria-label="Fechar">✕</button></div>
+        <label class="lp-row"><span>☀ Brilho</span><input type="range" id="lpExp" min="-2" max="2" step="0.1" value="0"><b id="lpExpV">±0.0</b></label>
+        <label class="lp-row"><span>Cor</span><input type="range" class="temp" id="lpTemp" min="-100" max="100" step="5" value="0"><b id="lpTempV">auto</b></label>
+        <p class="lp-tip">Toque na imagem para focar e medir a luz ali · segure para travar · deslize para cima ou para baixo para clarear ou escurecer · toque duas vezes para voltar ao automático</p>
+      </div>
     </div>
   </div>
 
@@ -149,6 +160,7 @@
     <div class="ed-colors" id="edColors"></div>
     <div class="ed-capline"><input id="edCaption" maxlength="40" placeholder="Legenda escrita à mão (opcional)" autocomplete="off"><small id="edCapHint">só nas instantâneas</small></div>
     <label class="ed-slider"><span>Exposição</span><input type="range" id="edExp" min="-2" max="2" step="0.1" value="0"><b id="edExpV">±0.0</b></label>
+    <label class="ed-slider"><span>Cor da luz</span><input type="range" class="temp" id="edTemp" min="-100" max="100" step="5" value="0"><b id="edTempV">0</b><button class="ed-auto" id="edAuto" type="button">Auto</button></label>
     <label class="ed-slider"><span>Intensidade</span><input type="range" id="edMix" min="0" max="1" step="0.05" value="1"><b id="edMixV">100%</b></label>
   </div>
   <div class="ed-actions">

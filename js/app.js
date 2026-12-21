@@ -8,7 +8,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ROLL_SIZE = 36;
 
 // ---------- estado ----------
-const S = Object.assign({ camera: 'slr', lens: 'z3570', film: 'ouro', focal: 50, comp: 0, grid: true, assist: true, frame: 'branco' },
+const S = Object.assign({ camera: 'slr', lens: 'z3570', film: 'ouro', focal: 50, comp: 0, grid: true, assist: true, frame: 'branco', wb: 'auto', temp: 0 },
   JSON.parse(localStorage.getItem('grao.settings') || '{}'));
 const roll = Object.assign({ n: 1, frame: 0 }, JSON.parse(localStorage.getItem('grao.roll') || '{}'));
 let saveT = 0;
@@ -132,7 +132,7 @@ function loop(t) {
   if (!pw || !ph) return;
   const C = cam();
   const crop = computeCrop(source.w(), source.h(), C.aspect, digital);
-  const look = buildLook(film(), lens(), C, S.comp);
+  const look = buildLook(film(), lens(), C, swComp(), wbGain());
   renderer.render(source.el, crop.uv, look, pw, ph, Math.floor(t / 70) % 97);
   if (rec) {
     recRenderer.render(source.el, crop.uv, look, rec.w, rec.h, Math.random() * 97, rec.rot);
@@ -157,6 +157,8 @@ function buildMeter() {
   $('#meterScale').innerHTML = h;
 }
 function updateComp() {
+  applyHwComp();
+  syncLightPanel();
   $('#meterComp').style.left = meterX(S.comp) + '%';
   const c = S.comp;
   $('#evReadout').textContent = Math.abs(c) < 0.05 ? '±0.0' : (c > 0 ? '+' : '−') + Math.abs(c).toFixed(1);
@@ -178,6 +180,155 @@ $('#meter').addEventListener('pointerdown', e => {
   meterFromX(e.clientX);
 });
 $('#meter').addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'touch') if ($('#meter').hasPointerCapture(e.pointerId)) meterFromX(e.clientX); });
+
+
+// ---------- luz: foco por toque, brilho, cor da luz ----------
+let FP = null;            // ponto de foco/medição {x,y} de 0 a 1 no visor, locked
+let aeOff = 0;            // correção automática de exposição pelo ponto tocado
+let hwComp = 0;           // parte do brilho aplicada direto no sensor (quando o iPhone deixa)
+let autoGain = [1, 1, 1]; // correção automática da cor da luz
+let hwCompBusy = false, hwCompT = 0;
+const swComp = () => S.comp - hwComp + aeOff;
+function tempGain(t) { return [1 + 0.18 * t, 1, 1 - 0.22 * t]; }
+function wbGain() { return S.wb === 'manual' ? tempGain(S.temp / 100) : autoGain; }
+// quanto de "cor" (−100 frio … +100 quente) neutraliza uma imagem com esse r/b médio
+function tempFromCast(r, b) {
+  const ratio = Math.pow(b / Math.max(r, 1e-3), 0.7);
+  return Math.round(clamp((ratio - 1) / (0.18 + 0.22 * ratio), -1, 1) * 100 / 5) * 5;
+}
+function applyHwComp() {
+  const ec = caps && caps.exposureCompensation;
+  if (!track || !ec || ec.max == null) return;
+  clearTimeout(hwCompT);
+  hwCompT = setTimeout(async () => {
+    if (hwCompBusy) return;
+    hwCompBusy = true;
+    const want = clamp(S.comp, ec.min, ec.max);
+    try {
+      await track.applyConstraints({ advanced: [{ exposureCompensation: want }] });
+      const got = track.getSettings().exposureCompensation;
+      hwComp = typeof got === 'number' ? got : 0;
+    } catch { hwComp = 0; caps.exposureCompensation = null; }
+    hwCompBusy = false;
+  }, 120);
+}
+function updateLight(a) {
+  // cor automática: neutraliza ~70% da cor da luz (lâmpada amarela, luz fria), mantendo um pouco do clima
+  if (a.cast) {
+    const [r, g, b] = a.cast, k = 0.7;
+    const want = [clamp(Math.pow(g / Math.max(r, 1e-3), k), 0.62, 1.5), 1, clamp(Math.pow(g / Math.max(b, 1e-3), k), 0.62, 1.6)];
+    autoGain = autoGain.map((v, i) => v + (want[i] - v) * 0.25);
+  }
+  // exposição pelo ponto tocado
+  if (FP && !FP.locked) {
+    const sp = analyzer.spot(FP.x, FP.y);
+    if (sp != null) aeOff += (clamp((a.ev - sp) * 0.8, -1.8, 1.8) - aeOff) * 0.35;
+  }
+  const tag = S.wb === 'manual' ? 'MANUAL' : 'AUTO';
+  const t = $('#lightBtn');
+  const label = `☀ ${tag}`;
+  if (t.textContent !== label) t.textContent = label;
+  if (!$('#lightPanel').hidden && S.wb === 'auto') {
+    const est = tempFromCast(a.cast ? a.cast[0] : 1, a.cast ? a.cast[2] : 1);
+    $('#lpTemp').value = est; $('#lpTempV').textContent = 'auto';
+  }
+}
+const fmtEv = c => Math.abs(c) < 0.05 ? '±0.0' : (c > 0 ? '+' : '−') + Math.abs(c).toFixed(1);
+const fmtTemp = t => t === 0 ? '0' : (t > 0 ? '+' : '−') + Math.abs(t);
+function syncLightPanel() {
+  $('#lpExp').value = S.comp; $('#lpExpV').textContent = fmtEv(S.comp);
+  document.querySelectorAll('#lpSeg button').forEach(b => b.classList.toggle('on', b.dataset.wb === S.wb));
+  if (S.wb === 'manual') { $('#lpTemp').value = S.temp; $('#lpTempV').textContent = fmtTemp(S.temp); }
+  $('#lightBtn').textContent = `☀ ${S.wb === 'manual' ? 'MANUAL' : 'AUTO'}`;
+}
+$('#lightBtn').addEventListener('click', e => { e.stopPropagation(); $('#lightPanel').hidden = !$('#lightPanel').hidden; syncLightPanel(); });
+$('#lpClose').addEventListener('click', e => { e.stopPropagation(); $('#lightPanel').hidden = true; });
+$('#lightPanel').addEventListener('pointerdown', e => e.stopPropagation());
+$('#lpSeg').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  S.wb = b.dataset.wb;
+  if (S.wb === 'manual' && lastA && lastA.cast) S.temp = tempFromCast(lastA.cast[0], lastA.cast[2]);
+  syncLightPanel(); save();
+});
+$('#lpExp').addEventListener('input', e => { S.comp = +e.target.value; updateComp(); save(); });
+$('#lpTemp').addEventListener('input', e => { S.wb = 'manual'; S.temp = +e.target.value; syncLightPanel(); save(); });
+
+// toque no visor
+function focusTo(cx, cy, lock) {
+  const r = $('#vf').getBoundingClientRect();
+  const x = clamp((cx - r.left) / r.width, 0.04, 0.96), y = clamp((cy - r.top) / r.height, 0.04, 0.96);
+  FP = { x, y, locked: lock };
+  if (lock) { /* trava no valor atual */ } else aeOff = aeOff * 0.5;
+  const box = $('#focusBox');
+  box.style.left = x * 100 + '%'; box.style.top = y * 100 + '%';
+  box.className = 'focus-box show' + (lock ? ' locked' : '');
+  void box.offsetWidth; box.classList.add('pulse');
+  $('#aeLock').classList.toggle('on', lock);
+  clearTimeout(focusTo.t);
+  focusTo.t = setTimeout(() => box.classList.add('dim'), 2500);
+  // foco e medição do próprio iPhone no ponto, quando o navegador deixa
+  if (track && source && source.kind === 'camera') {
+    const crop = computeCrop(source.w(), source.h(), cam().aspect, digital);
+    const sx = (crop.x + x * crop.w) / source.w(), sy = (crop.y + y * crop.h) / source.h();
+    const adv = {};
+    if ('pointsOfInterest' in caps) adv.pointsOfInterest = [{ x: sx, y: sy }];
+    if (caps.focusMode && caps.focusMode.includes('single-shot')) adv.focusMode = 'single-shot';
+    if (caps.exposureMode && caps.exposureMode.includes('single-shot') && lock) adv.exposureMode = 'single-shot';
+    if (Object.keys(adv).length) track.applyConstraints({ advanced: [adv] }).catch(() => {});
+  }
+}
+function focusReset() {
+  FP = null; aeOff = 0;
+  $('#focusBox').className = 'focus-box'; $('#aeLock').classList.remove('on');
+  if (track && caps.focusMode && caps.focusMode.includes('continuous')) {
+    const adv = { focusMode: 'continuous' };
+    if (caps.exposureMode && caps.exposureMode.includes('continuous')) adv.exposureMode = 'continuous';
+    track.applyConstraints({ advanced: [adv] }).catch(() => {});
+  }
+  toast('Foco e luz automáticos');
+}
+let vtap = null, lastVTap = 0, longT = 0;
+$('#vf').addEventListener('pointerdown', e => {
+  if (!e.isPrimary || e.target.closest('.meter, .ruler, .light-panel, .light-btn')) return;
+  if (!$('#lightPanel').hidden) { $('#lightPanel').hidden = true; vtap = null; return; }
+  vtap = { x: e.clientX, y: e.clientY, comp: S.comp, drag: false, done: false };
+  clearTimeout(longT);
+  longT = setTimeout(() => {
+    if (vtap && !vtap.drag && !pinch) { vtap.done = true; focusTo(vtap.x, vtap.y, true); navigator.vibrate && navigator.vibrate(15); }
+  }, 600);
+});
+$('#vf').addEventListener('pointermove', e => {
+  if (!vtap || !e.isPrimary) return;
+  if (pinch) { vtap = null; clearTimeout(longT); return; }
+  const dx = e.clientX - vtap.x, dy = e.clientY - vtap.y;
+  if (!vtap.drag) {
+    if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx) * 1.3) { vtap.drag = true; clearTimeout(longT); }
+    else if (Math.hypot(dx, dy) > 14) { vtap = null; clearTimeout(longT); return; }
+  }
+  if (vtap.drag) {
+    S.comp = clamp(Math.round((vtap.comp - dy / 110) * 10) / 10, -2, 2);
+    updateComp();
+    const box = $('#focusBox');
+    if (!FP) { box.style.left = '50%'; box.style.top = '50%'; }
+    box.className = 'focus-box show sliding' + (FP && FP.locked ? ' locked' : '');
+    $('#focusSun').style.transform = `translateY(${clamp(-S.comp * 22, -44, 44)}px)`;
+    $('#focusSun').dataset.v = fmtEv(S.comp);
+    clearTimeout(focusTo.t);
+    focusTo.t = setTimeout(() => { box.classList.add('dim'); if (!FP) box.className = 'focus-box'; }, 1800);
+  }
+});
+$('#vf').addEventListener('pointerup', e => {
+  clearTimeout(longT);
+  if (!vtap || !e.isPrimary) return;
+  const t = vtap; vtap = null;
+  if (t.drag) { save(); return; }
+  if (t.done || pinch) return;
+  const now = Date.now();
+  if (now - lastVTap < 320) { lastVTap = 0; focusReset(); return; }
+  lastVTap = now;
+  focusTo(t.x, t.y, false);
+});
+$('#vf').addEventListener('pointercancel', () => { clearTimeout(longT); vtap = null; });
 
 // ---------- régua de zoom ----------
 function rulerX(f) {
@@ -253,7 +404,8 @@ function setHint(text, cls) {
 let lastA = null;
 function updateAssist(a) {
   lastA = a;
-  $('#meterNeedle').style.left = meterX(a.ev + S.comp) + '%';
+  updateLight(a);
+  $('#meterNeedle').style.left = meterX(a.ev + swComp()) + '%';
   const on = S.assist;
   const lv = $('#level');
 
@@ -268,7 +420,7 @@ function updateAssist(a) {
     lv.className = 'level' + (levelOk ? ' ok' : levelNear ? ' near' : '') + (on ? '' : ' hide');
   } else lv.className = 'level hide';
 
-  const ev = a.ev + S.comp;
+  const ev = a.ev + swComp() + hwComp;
   const over = ev > 0.8 || a.clip > 0.07;
   const moody = film().look.exposure < -0.3; // filme escuro de propósito: não pedir mais luz
   const under = !moody && (ev < -1.0 || a.dark);
@@ -292,8 +444,8 @@ function updateAssist(a) {
   const e = motion.rollErr;
   if (!steady) setHint('Segure firme…', '');
   else if (hasLevel && !levelOk) setHint(`Gire ${Math.max(1, Math.round(Math.abs(e)))}° para a ${e > 0 ? 'esquerda' : 'direita'}`, '');
-  else if (over) setHint(a.clip > 0.07 ? 'Luz estourando — arraste o fotômetro para −' : 'Muito claro — arraste o fotômetro para −', '');
-  else if (under) setHint(a.backlit ? 'Contraluz — arraste o fotômetro para +' : 'Pouca luz — arraste o fotômetro para +', '');
+  else if (over) setHint(a.clip > 0.07 ? 'Luz estourando — deslize para baixo na imagem' : 'Muito claro — deslize para baixo na imagem', '');
+  else if (under) setHint(a.backlit ? 'Contraluz — toque no assunto ou deslize para cima' : 'Pouca luz — deslize para cima na imagem', '');
   else if (a.subject && a.target && !a.aligned) setHint('Leve o assunto até o círculo laranja', '');
   else if (a.golden) setHint('✦ Luz dourada — ótimo momento', 'gold');
   else setHint(a.subject ? 'Enquadramento certo. Dispare!' : 'Pronto. Dispare!', 'ready');
@@ -558,7 +710,7 @@ async function shoot() {
     const k = Math.min(1, 4032 / Math.max(ow, oh));
     ow = Math.round(ow * k); oh = Math.round(oh * k);
     if (!capRenderer) capRenderer = new FilmRenderer(document.createElement('canvas'));
-    const look = buildLook(F, Lz, C, S.comp);
+    const look = buildLook(F, Lz, C, swComp(), wbGain());
     look.soft -= 0.45; // nitidez extra na foto final
     // pouca luz: junta vários quadros (modo noite automático)
     const dark = lastA && (lastA.dark || lastA.ev < -1.2);
@@ -825,7 +977,7 @@ async function startRec() {
   const w = rot ? ih : iw, h = rot ? iw : ih;
   if (!recRenderer) recRenderer = new FilmRenderer(recCanvas);
   const crop = computeCrop(source.w(), source.h(), C.aspect, digital);
-  recRenderer.render(source.el, crop.uv, buildLook(film(), lens(), C, S.comp), w, h, 1, rot);
+  recRenderer.render(source.el, crop.uv, buildLook(film(), lens(), C, swComp(), wbGain()), w, h, 1, rot);
   const tracks = [...recCanvas.captureStream(30).getVideoTracks()];
   if (micStream) tracks.push(...micStream.getAudioTracks().filter(t => t.readyState === 'live'));
   const mime = pickMime();
@@ -878,7 +1030,7 @@ async function finishRec(r) {
 
 // ---------- revelar fotos do iPhone / galeria ----------
 let edRenderer = null;
-const ED = { items: [], idx: 0, film: S.film, cam: S.camera, exp: 0, mix: 1, frame: 'branco', caption: '', prev: null, busy: false };
+const ED = { items: [], idx: 0, film: S.film, cam: S.camera, exp: 0, temp: 0, mix: 1, frame: 'branco', caption: '', prev: null, busy: false };
 
 function loadImage(file) {
   return new Promise((res, rej) => {
@@ -914,9 +1066,9 @@ function openEditor(files) {
   if (!files.length) return;
   ED.items = files.slice(0, 30).map(f => ({ file: f, date: new Date(f.lastModified || Date.now()) }));
   if (files.length > 30) toast('Máximo de 30 fotos por vez');
-  ED.idx = 0; ED.film = S.film; ED.cam = S.camera; ED.exp = 0; ED.mix = 1; ED.frame = S.frame; ED.caption = '';
+  ED.idx = 0; ED.film = S.film; ED.cam = S.camera; ED.exp = 0; ED.temp = 0; ED.mix = 1; ED.frame = S.frame; ED.caption = '';
   $('#edCaption').value = '';
-  $('#edExp').value = 0; $('#edMix').value = 1;
+  $('#edExp').value = 0; $('#edMix').value = 1; $('#edTemp').value = 0; $('#edTempV').textContent = '0'; $('#edExpV').textContent = '±0.0'; $('#edMixV').textContent = '100%';
   running = false;
   if (!edRenderer) edRenderer = new FilmRenderer($('#edCanvas'));
   $('#editor').hidden = false;
@@ -946,7 +1098,7 @@ async function loadEdItem() {
 }
 function edLook(mixOverride) {
   const C = byId(CAMERAS, ED.cam);
-  const look = buildLook(byId(FILMS, ED.film), { vig: 0 }, C, ED.exp);
+  const look = buildLook(byId(FILMS, ED.film), { vig: 0 }, C, ED.exp, tempGain(ED.temp / 100));
   look.mix = mixOverride == null ? ED.mix : mixOverride;
   return look;
 }
@@ -997,6 +1149,19 @@ $('#edExp').addEventListener('input', e => {
   ED.exp = +e.target.value;
   $('#edExpV').textContent = Math.abs(ED.exp) < 0.05 ? '±0.0' : (ED.exp > 0 ? '+' : '−') + Math.abs(ED.exp).toFixed(1);
   drawEd();
+});
+$('#edTemp').addEventListener('input', e => { ED.temp = +e.target.value; $('#edTempV').textContent = fmtTemp(ED.temp); drawEd(); });
+$('#edAuto').addEventListener('click', e => {
+  e.preventDefault();
+  if (!ED.prev) return;
+  const c = document.createElement('canvas'); c.width = 48; c.height = 48;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(ED.prev, 0, 0, 48, 48);
+  const d = g.getImageData(0, 0, 48, 48).data; let r = 0, b = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4) { const mx = Math.max(d[i], d[i + 1], d[i + 2]); if (mx > 12 && mx < 248) { r += d[i]; b += d[i + 2]; n++; } }
+  c.width = 0;
+  if (!n) return;
+  ED.temp = tempFromCast(r / n, b / n);
+  $('#edTemp').value = ED.temp; $('#edTempV').textContent = fmtTemp(ED.temp); drawEd();
 });
 $('#edMix').addEventListener('input', e => { ED.mix = +e.target.value; $('#edMixV').textContent = Math.round(ED.mix * 100) + '%'; drawEd(); });
 $('#edStage').addEventListener('pointerdown', () => drawEd(0));

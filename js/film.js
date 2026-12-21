@@ -76,12 +76,12 @@ export const FILMS = [
 ];
 
 // Junta filme + lente + câmera + compensação numa receita final para o shader.
-export function buildLook(film, lens, camera, comp) {
+export function buildLook(film, lens, camera, comp, wbGain = [1, 1, 1]) {
   const f = film.look;
   const m = camera.mods || {};
   return {
     exposure: f.exposure + comp,
-    wb: f.wb,
+    wb: f.wb.map((v, i) => v * wbGain[i]),
     contrast: f.contrast + (m.contrast || 0),
     fade: f.fade + (m.fade || 0),
     roll: f.roll,
